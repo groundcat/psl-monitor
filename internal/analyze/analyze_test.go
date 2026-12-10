@@ -312,3 +312,14 @@ func TestMergeDuplicateFlags(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 }
+
+func TestSecTxtFlag(t *testing.T) {
+	f := Evaluate(Input{Section: "private", DNS: NSState{State: DNSOK}, SecTxtFailing: []string{"new.example"}, Now: day(0)})
+	if len(f) != 1 || f[0].Type != FlagSecTxtMissing || f[0].Severity != SevMedium {
+		t.Fatalf("%+v", f)
+	}
+	// ICANN section is never subject to the requirement
+	if f := Evaluate(Input{Section: "icann", DNS: NSState{State: DNSOK}, SecTxtFailing: []string{"x"}, Now: day(0)}); len(f) != 0 {
+		t.Fatalf("%+v", f)
+	}
+}

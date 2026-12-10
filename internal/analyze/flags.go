@@ -48,6 +48,7 @@ const (
 	FlagNewlyRegistered = "newly_registered" // RDAP creation within the last year
 	FlagTXTMissing      = "psl_txt_missing"  // private rule(s) lacking _psl TXT and not exempt
 	FlagInconsistent    = "inconsistent"     // resolvers disagree
+	FlagSecTxtMissing   = "security_txt"     // private rule(s) added on/after 2026-12-06 without a valid security.txt
 )
 
 // DefaultStaleICANNDays is the default for Input.StaleICANNDays.
@@ -56,7 +57,7 @@ const DefaultStaleICANNDays = 365
 // FlagTypes is the ordered list for UI filters.
 var FlagTypes = []string{FlagExpired, FlagDropped, FlagRDAPVanished, FlagReRegistered, FlagPendingDelete, FlagHold,
 	FlagDefunct, FlagNSMissing, FlagNeverResolved, FlagChanged, FlagChanging, FlagParked, FlagAppeared,
-	FlagExpiringSoon, FlagExpiring90, FlagShortTerm, FlagNewlyRegistered, FlagTXTMissing, FlagInconsistent}
+	FlagExpiringSoon, FlagExpiring90, FlagShortTerm, FlagNewlyRegistered, FlagTXTMissing, FlagSecTxtMissing, FlagInconsistent}
 
 // FlagHelp describes each flag for the UI.
 var FlagHelp = map[string]string{
@@ -79,6 +80,7 @@ var FlagHelp = map[string]string{
 	FlagNewlyRegistered: "RDAP creation date within the last 365 days",
 	FlagTXTMissing:      "Private rule lacks a _psl TXT record and is not in the exemption list",
 	FlagInconsistent:    "Resolvers returned differing answers on the last check",
+	FlagSecTxtMissing:   "Private rule added on/after 2026-12-06 has no valid security.txt (RFC 9116: HTTPS, text/plain, Contact, unexpired Expires) at https://<suffix>/.well-known/security.txt",
 }
 
 // Flag is one finding.
@@ -108,12 +110,14 @@ type TXTInfo struct {
 
 // Input is everything evaluation needs.
 type Input struct {
-	Section  string // icann / private
-	DNS      NSState
-	RDAP     RDAPInfo
-	TXT      TXTInfo
-	ParkedNS []string // NS hosts matching parking patterns
-	Grace    int
+	Section string // icann / private
+	DNS     NSState
+	RDAP    RDAPInfo
+	TXT     TXTInfo
+	// SecTxtFailing lists required private rules whose security.txt check failed.
+	SecTxtFailing []string
+	ParkedNS      []string // NS hosts matching parking patterns
+	Grace         int
 	// StaleICANNDays is how many days past its expiry date an ICANN suffix's
 	// registry record may linger before the date is treated as meaningless
 	// (registry-reserved object) and no longer flagged as expired.
@@ -259,6 +263,9 @@ func Evaluate(in Input) []Flag {
 	}
 	if priv && len(in.TXT.Missing) > 0 {
 		add(FlagTXTMissing, SevMedium, ConfConfirmed, "%d/%d rule(s) without _psl TXT: %s", len(in.TXT.Missing), in.TXT.Checked, truncList(in.TXT.Missing, 5))
+	}
+	if priv && len(in.SecTxtFailing) > 0 {
+		add(FlagSecTxtMissing, SevMedium, ConfConfirmed, "%d rule(s) without a valid security.txt: %s", len(in.SecTxtFailing), truncList(in.SecTxtFailing, 5))
 	}
 	if d.Inconsistent && d.State == DNSOK {
 		add(FlagInconsistent, SevInfo, ConfLow, "resolvers disagreed on last check")

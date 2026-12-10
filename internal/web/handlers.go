@@ -15,10 +15,12 @@ import (
 
 	"psl-monitor/internal/analyze"
 	"psl-monitor/internal/checker"
+	"psl-monitor/internal/compliance"
 	"psl-monitor/internal/dnscheck"
 	"psl-monitor/internal/rdap"
 	"psl-monitor/internal/report"
 	"psl-monitor/internal/scheduler"
+	"psl-monitor/internal/sectxt"
 	"psl-monitor/internal/settings"
 	"psl-monitor/internal/store"
 )
@@ -302,7 +304,7 @@ type rulesData struct {
 
 func (s *Server) rulesList(r *http.Request, def store.RuleFilter) rulesData {
 	q := r.URL.Query()
-	f := store.RuleFilter{Q: strings.TrimSpace(q.Get("q")), Section: q.Get("section"), Kind: q.Get("kind"), TXT: q.Get("txt"), Entity: q.Get("entity"), Active: q.Get("active"), Keep: q.Get("keep"), Sort: q.Get("sort")}
+	f := store.RuleFilter{Q: strings.TrimSpace(q.Get("q")), Section: q.Get("section"), Kind: q.Get("kind"), TXT: q.Get("txt"), Entity: q.Get("entity"), Active: q.Get("active"), Keep: q.Get("keep"), SecReq: q.Get("secreq"), Sec: q.Get("sec"), Sort: q.Get("sort")}
 	if f.Section == "" && def.Section != "" && q.Get("section") == "" && !q.Has("section") {
 		f.Section = def.Section
 	}
@@ -315,6 +317,9 @@ func (s *Server) rulesList(r *http.Request, def store.RuleFilter) rulesData {
 	pg := atoi(q.Get("page"), 1)
 	if pg < 1 {
 		pg = 1
+	}
+	if f.SecReq == "" && def.SecReq != "" && !q.Has("secreq") {
+		f.SecReq = def.SecReq
 	}
 	f.Limit, f.Offset = 200, (pg-1)*200
 	items, total := s.St.ListRules(f)
@@ -353,6 +358,45 @@ func (s *Server) txtPage(w http.ResponseWriter, r *http.Request) {
 	d.Exceptions = len(s.Ck.Exceptions().MissingTXT)
 	d.LastRun, d.HasRun = s.St.LastRun(checker.KindTXT)
 	s.render(w, r, "txt", page{Title: "_psl TXT compliance", Nav: "txt", Data: d})
+}
+
+// ---- security.txt
+
+type secTxtData struct {
+	rulesData
+	Counts        map[string]int
+	Required      int
+	Exempt        int
+	Effective     string
+	TemplateURL   string
+	BaselineShort string
+	LastRun       store.Run
+	HasRun        bool
+}
+
+var secTxtOpts = []string{sectxt.StatusValid, sectxt.StatusExpired, sectxt.StatusInvalid, sectxt.StatusMissing, sectxt.StatusUnknown, "unchecked"}
+
+func (s *Server) secTxtPage(w http.ResponseWriter, r *http.Request) {
+	d := secTxtData{rulesData: s.rulesList(r, store.RuleFilter{Section: "private", SecReq: "1", Sort: "first_seen"}), Counts: map[string]int{},
+		Effective: compliance.SecTxtEffectiveDate, TemplateURL: compliance.SecTxtTemplateURL, BaselineShort: compliance.SecTxtBaselineListCommit[:7]}
+	d.TXTOpts = secTxtOpts
+	rows, err := s.St.R.Query(`SELECT CASE WHEN sec_status='' THEN 'unchecked' ELSE sec_status END, COUNT(*) FROM rules WHERE active=1 AND section='private' AND sec_required=1 GROUP BY 1`)
+	if err == nil {
+		for rows.Next() {
+			var k string
+			var n int
+			rows.Scan(&k, &n)
+			d.Counts[k] = n
+			d.Required += n
+		}
+		rows.Close()
+	}
+	s.St.R.QueryRow(`SELECT COUNT(*) FROM rules WHERE active=1 AND section='private' AND sec_required=0`).Scan(&d.Exempt)
+	d.LastRun, d.HasRun = s.St.LastRun(checker.KindSecTxt)
+	if user(r) == nil {
+		d.LastRun.TriggeredBy = ""
+	}
+	s.render(w, r, "sectxt", page{Title: "security.txt compliance", Nav: "sectxt", Data: d})
 }
 
 func (s *Server) txtRefreshExceptions(w http.ResponseWriter, r *http.Request) {
@@ -443,7 +487,7 @@ type runsData struct {
 	Kinds []string
 }
 
-var allKinds = []string{checker.KindDNSPrivate, checker.KindDNSICANN, checker.KindRDAP, checker.KindTXT, checker.KindSync, checker.KindRecheck, checker.KindReport}
+var allKinds = []string{checker.KindDNSPrivate, checker.KindDNSICANN, checker.KindRDAP, checker.KindTXT, checker.KindSecTxt, checker.KindSync, checker.KindRecheck, checker.KindReport}
 
 func (s *Server) runs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -554,7 +598,7 @@ func (s *Server) runCancel(w http.ResponseWriter, r *http.Request) {
 func (s *Server) runStart(w http.ResponseWriter, r *http.Request) {
 	kind, scope := r.FormValue("kind"), r.FormValue("scope")
 	back := backTo(r, "/workers")
-	valid := map[string]bool{checker.KindDNSPrivate: true, checker.KindDNSICANN: true, checker.KindRDAP: true, checker.KindTXT: true, checker.KindSync: true}
+	valid := map[string]bool{checker.KindDNSPrivate: true, checker.KindDNSICANN: true, checker.KindRDAP: true, checker.KindTXT: true, checker.KindSecTxt: true, checker.KindSync: true}
 	if kind == checker.KindReport {
 		s.reportSend(w, r)
 		return

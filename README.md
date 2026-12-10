@@ -83,7 +83,20 @@ stored whenever the content changes.
   rules added after that change are tagged **keep _psl**. Rules already on the list at PSL commit
   `b014d57` (2022-02-01) are tagged **808fa54-exempt**. You can filter on this on the Rules and
   `_psl` TXT pages. The exempt set is embedded in `internal/compliance/pre808fa54.txt`; regenerate it
-  with `go run scripts/gen-pre808fa54.go`.
+  with `go run scripts/gen-baseline.go keeptxt`.
+* **`security.txt`** (private suffixes submitted from **2026-12-06** on): the
+  [PR template](https://github.com/publicsuffix/list/blob/main/.github/pull_request_template.md)
+  requires an [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116) file at
+  `https://<suffix>/.well-known/security.txt`, and `psltool` validates it. A rule counts as submitted
+  on or after that date if it first appeared in the list then. Rules already listed at PSL commit
+  `6337af6` (2026-12-05) are exempt (`internal/compliance/pre20261206.txt`, regenerate with
+  `go run scripts/gen-baseline.go sectxt`) and are never fetched. The weekly **security.txt scan**
+  applies the same checks as `psltool` (HTTPS without a downgrade redirect, HTTP 200, `text/plain`,
+  `Contact`, RFC 3339 `Expires` not passed; wildcards are checked at their base name). Missing,
+  invalid or expired files raise `security_txt` (medium). Timeouts and 5xx are `unknown` and keep
+  the last conclusive result. The scanner refuses to connect to non-public IP addresses, since suffix
+  DNS is controlled by third parties. Results are on the public **security.txt** page and as a column
+  on Rules and target pages; tune concurrency and timeout in Settings.
 
 ### Severity & confidence
 
@@ -91,7 +104,7 @@ stored whenever the content changes.
 |---|---|
 | **critical** | RDAP expired / 404 (dropped) / pending delete / creation date changed; defunct with RDAP confirmation; changed + parked |
 | **high** | NS changed for full grace period; defunct without RDAP; parked NS; expiring ≤ 30 d; RDAP hold; new ICANN suffix registration / delegation |
-| **medium** | defunct but registration active (lame delegation); expiring ≤ 90 d; newly registered; `_psl` TXT missing |
+| **medium** | defunct but registration active (lame delegation); expiring ≤ 90 d; newly registered; `_psl` TXT missing; required `security.txt` missing / invalid / expired |
 | **low** | inside grace period; private entry with < 1 year left (PSL expects > 1 year) |
 | **info** | resolvers disagreed |
 
@@ -159,7 +172,7 @@ Without Docker (development): run the submodule with any PHP ≥ 8.1 (curl, mbst
 
 ## UI
 
-Dashboard · Flagged · Private · ICANN · Advanced search (TLD, parent suffix, entity, NS
+Dashboard · Flagged · Private · ICANN · `security.txt` · Advanced search (TLD, parent suffix, entity, NS
 substring, RDAP expiry/creation ranges, flags, DNS state, TXT status, parked, removed) · `_psl`
 TXT · Rules · Events · Snapshots · Workers (live progress, resolver and RDAP server health,
 manual runs) · Runs (logs, per-run events, **diff between any two runs**) · Schedule · Settings ·
@@ -173,7 +186,7 @@ these also work in bulk.
 
 Anyone can view the monitoring data without logging in, so it works as a public database:
 dashboard, target lists, target pages, advanced search, txt/csv exports, rules, `_psl` TXT, events,
-snapshots, the run log, run diffs and help.
+`security.txt`, snapshots, the run log, run diffs and help.
 
 You need an admin login for anything that writes data or is sensitive: acknowledging, notes,
 accepting NS, re-checks, bulk actions, starting or cancelling runs, refreshing exemptions, Workers,

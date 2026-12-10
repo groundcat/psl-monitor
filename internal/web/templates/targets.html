@@ -19,6 +19,7 @@
   <label>NS contains <input type="text" name="ns" value="{{$f.NS}}" placeholder="e.g. cloudflare" size="14"></label>
   <label>last dns status <select name="dnsstatus"><option value="">any</option>{{range (split ",ok,nxdomain,nodata,servfail,timeout,error,")}}{{if .}}<option {{if eq $f.DNSStatus .}}selected{{end}}>{{.}}</option>{{end}}{{end}}</select></label>
   <label>_psl TXT <select name="txt"><option value="">any</option><option value="missing" {{if eq $f.TXT "missing"}}selected{{end}}>has non-compliant rules</option><option value="ok" {{if eq $f.TXT "ok"}}selected{{end}}>compliant/exempt</option></select></label>
+  <label>security.txt <select name="sectxt"><option value="">any</option><option value="failing" {{if eq $f.SecTxt "failing"}}selected{{end}}>required, missing/invalid/expired</option></select></label>
   <label>parked NS <select name="parked"><option value="">any</option><option value="1" {{if $f.Parked}}selected{{end}}>yes</option></select></label>
   <fieldset><legend>RDAP expiry</legend>
     <label>after <input type="date" name="exp_after" value="{{$.Q.Get "exp_after"}}"></label>

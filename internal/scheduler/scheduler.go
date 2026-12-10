@@ -32,6 +32,7 @@ var Jobs = []Job{
 	{Key: "sched.dns_private", Kind: checker.KindDNSPrivate, Label: "Private section NS check", DefEnabled: true, DefInterval: 24 * time.Hour, DefAt: "03:00"},
 	{Key: "sched.dns_icann", Kind: checker.KindDNSICANN, Label: "ICANN section NS check", DefEnabled: true, DefInterval: 7 * 24 * time.Hour, DefAt: "04:00"},
 	{Key: "sched.txt", Kind: checker.KindTXT, Label: "_psl TXT compliance scan", DefEnabled: true, DefInterval: 7 * 24 * time.Hour, DefAt: "05:00"},
+	{Key: "sched.sectxt", Kind: checker.KindSecTxt, Label: "security.txt scan", DefEnabled: true, DefInterval: 7 * 24 * time.Hour, DefAt: "05:30"},
 	{Key: "sched.rdap_private", Kind: checker.KindRDAP, Scope: "private", Label: "RDAP scan (private)", DefEnabled: true, DefInterval: 30 * 24 * time.Hour, DefAt: "06:00"},
 	{Key: "sched.rdap_icann", Kind: checker.KindRDAP, Scope: "icann", Label: "RDAP scan (ICANN)", DefEnabled: false, DefInterval: 90 * 24 * time.Hour, DefAt: "06:00"},
 	{Key: "sched.report", Kind: checker.KindReport, Label: "Weekly email report", DefEnabled: true, DefInterval: 7 * 24 * time.Hour, DefAt: "08:00"},
@@ -133,7 +134,7 @@ func (s *Scheduler) States() []JobState {
 func (s *Scheduler) lastScheduled(j Job) (store.Run, bool) {
 	runs, _ := s.St.ListRuns(j.Kind, 50, 0)
 	for _, r := range runs {
-		if r.Scope == j.Scope || j.Kind == checker.KindDNSPrivate || j.Kind == checker.KindDNSICANN || j.Kind == checker.KindTXT || j.Kind == checker.KindReport {
+		if r.Scope == j.Scope || j.Kind == checker.KindDNSPrivate || j.Kind == checker.KindDNSICANN || j.Kind == checker.KindTXT || j.Kind == checker.KindSecTxt || j.Kind == checker.KindReport {
 			if r.Status == "interrupted" || r.Status == "failed" && r.Done == 0 {
 				continue
 			}

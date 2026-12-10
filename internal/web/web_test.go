@@ -119,7 +119,7 @@ func TestPagesRender(t *testing.T) {
 	tg, _ := st.GetTargetByName("private", "adobeaemcloud.com")
 	pages := []string{"/", "/targets", "/targets?flagged=1&unacked=1", "/targets?section=private&sort=expires&desc=1", "/targets?section=icann",
 		"/search?q=edu&tld=pl&exp_within=90&created_within=365&ns=sedo&parked=1&inactive=1&minsev=2&per=50&page=2",
-		"/target/" + itoa64(tg.ID), "/rules", "/rules?section=private&kind=wildcard&txt=valid&active=all", "/rules?keep=1", "/txt", "/txt?txt=valid", "/txt?keep=0&txt=",
+		"/target/" + itoa64(tg.ID), "/rules", "/rules?section=private&kind=wildcard&txt=valid&active=all", "/rules?keep=1", "/txt", "/txt?txt=valid", "/txt?keep=0&txt=", "/security-txt", "/security-txt?secreq=0&sec=", "/security-txt?sec=missing", "/rules?secreq=1", "/targets?sectxt=failing",
 		"/events", "/events?type=dns_state&days=7", "/snapshots", "/snapshot/1", "/runs", "/runs?kind=dns_private", "/run/1", "/run/2", "/run/2/diff", "/run/2/diff?against=1",
 		"/workers", "/workers.json", "/schedule", "/settings", "/users", "/account", "/help", "/targets.txt?flagged=1", "/targets.csv", "/report/preview", "/healthz"}
 	for _, p := range pages {
@@ -167,7 +167,7 @@ func TestPagesRender(t *testing.T) {
 		t.Fatalf("create user: %s", r.Header.Get("Location"))
 	}
 	if r := post("/schedule", url.Values{"sched.dns_private.enabled": {"1"}, "sched.dns_private.interval": {"1d"}, "sched.dns_private.at": {"02:30"},
-		"sched.dns_icann.interval": {"1w"}, "sched.txt.interval": {"7d"}, "sched.rdap_private.interval": {"30d"}, "sched.rdap_icann.interval": {"90d"}, "sched.report.interval": {"7d"}}); strings.Contains(r.Header.Get("Location"), "err=") {
+		"sched.dns_icann.interval": {"1w"}, "sched.txt.interval": {"7d"}, "sched.sectxt.interval": {"7d"}, "sched.rdap_private.interval": {"30d"}, "sched.rdap_icann.interval": {"90d"}, "sched.report.interval": {"7d"}}); strings.Contains(r.Header.Get("Location"), "err=") {
 		t.Fatalf("schedule: %s", r.Header.Get("Location"))
 	}
 	if st.GetSetting("sched.dns_icann.enabled", "") != "0" || st.GetSetting("sched.dns_private.at", "") != "02:30" {
@@ -194,7 +194,7 @@ func TestPagesRender(t *testing.T) {
 
 	// anonymous: read-only views are public, without admin data or controls
 	anon := &http.Client{CheckRedirect: cl.CheckRedirect}
-	publicPages := []string{"/", "/targets", "/targets?section=private", "/search?q=adobe", "/target/" + itoa64(tg.ID), "/rules", "/txt",
+	publicPages := []string{"/", "/targets", "/targets?section=private", "/search?q=adobe", "/security-txt", "/target/" + itoa64(tg.ID), "/rules", "/txt",
 		"/events", "/snapshots", "/runs", "/run/1", "/run/2/diff", "/workers.json", "/help", "/targets.csv", "/targets.txt"}
 	for _, p := range publicPages {
 		resp, err := anon.Get(ts.URL + p)

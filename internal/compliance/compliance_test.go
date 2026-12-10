@@ -48,3 +48,18 @@ func TestKeepTXTExempt(t *testing.T) {
 		}
 	}
 }
+
+func TestSecTxtExempt(t *testing.T) {
+	// on the list on 2026-12-05 (last commit before the requirement)
+	for _, r := range []string{"github.io", "cans.page", "*.0e.vc"} {
+		if !SecTxtExempt(r) {
+			t.Errorf("%s should be exempt", r)
+		}
+	}
+	// merged on/after 2026-12-06
+	for _, r := range []string{"l.cd", "bot.cd", "zz.ac", "apps.mistral.run", "example.invalid"} {
+		if SecTxtExempt(r) {
+			t.Errorf("%s should be required", r)
+		}
+	}
+}

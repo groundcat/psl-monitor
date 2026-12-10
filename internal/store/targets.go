@@ -43,6 +43,7 @@ type Target struct {
 
 	TXTChecked int
 	TXTMissing int
+	SecFailing int // required rules without a valid security.txt
 
 	Flags        []analyze.Flag
 	FlagTypes    string
@@ -56,7 +57,7 @@ type Target struct {
 const targetCols = `id,section,name,uname,suffix,tld,entity,rule_count,active,first_seen,removed_at,
 dns_state,dns_status,ns_baseline,ns_baseline_at,ns_previous,ns_current,ns_last_ok_at,missing_days,missing_since,changed_days,changed_since,neg_days,last_day,inconsistent,dns_detail,dns_checked_at,parked_ns,
 rdap_result,rdap_server,rdap_source,rdap_created,rdap_expires,rdap_prev_created,rdap_last_changed,rdap_statuses,rdap_registrar,rdap_ns,rdap_ever_found,rdap_error,rdap_checked_at,
-txt_checked,txt_missing,flags,flag_types,severity,flagged_since,acked_at,acked_by,note`
+txt_checked,txt_missing,sec_failing,flags,flag_types,severity,flagged_since,acked_at,acked_by,note`
 
 func scanTarget(sc interface{ Scan(...any) error }) (*Target, error) {
 	t := &Target{}
@@ -67,7 +68,7 @@ func scanTarget(sc interface{ Scan(...any) error }) (*Target, error) {
 	err := sc.Scan(&t.ID, &t.Section, &t.Name, &t.UName, &t.Suffix, &t.TLD, &t.Entity, &t.RuleCount, &active, &firstSeen, &removedAt,
 		&t.DNS.State, &t.DNS.LastStatus, &bl, &blAt, &prev, &cur, &lastOK, &t.DNS.MissingDays, &missSince, &t.DNS.ChangedDays, &chSince, &t.DNS.NegDays, &t.DNS.LastDay, &incons, &t.DNSDetail, &dnsChecked, &parked,
 		&t.RDAP.Result, &t.RDAPServer, &t.RDAPSource, &rCreated, &rExpires, &rPrev, &rChanged, &rStatuses, &t.RDAPRegistrar, &rNS, &ever, &t.RDAPError, &rChecked,
-		&t.TXTChecked, &t.TXTMissing, &flags, &t.FlagTypes, &t.Severity, &flaggedSince, &ackedAt, &t.AckedBy, &t.Note)
+		&t.TXTChecked, &t.TXTMissing, &t.SecFailing, &flags, &t.FlagTypes, &t.Severity, &flaggedSince, &ackedAt, &t.AckedBy, &t.Note)
 	if err != nil {
 		return nil, err
 	}
@@ -134,8 +135,8 @@ func SaveRDAPTx(tx *sql.Tx, t *Target) error {
 // SaveFlagsTx persists evaluation results. Returns whether flag types changed.
 func SaveFlagsTx(tx *sql.Tx, t *Target) error {
 	b, _ := json.Marshal(t.Flags)
-	_, err := tx.Exec(`UPDATE targets SET flags=?,flag_types=?,severity=?,flagged_since=?,txt_checked=?,txt_missing=? WHERE id=?`,
-		string(b), t.FlagTypes, t.Severity, Unix(t.FlaggedSince), t.TXTChecked, t.TXTMissing, t.ID)
+	_, err := tx.Exec(`UPDATE targets SET flags=?,flag_types=?,severity=?,flagged_since=?,txt_checked=?,txt_missing=?,sec_failing=? WHERE id=?`,
+		string(b), t.FlagTypes, t.Severity, Unix(t.FlaggedSince), t.TXTChecked, t.TXTMissing, t.SecFailing, t.ID)
 	return err
 }
 
@@ -181,6 +182,13 @@ type Rule struct {
 	RemovedAt    time.Time
 	Exempt       bool
 	KeepTXT      bool // private rule added after guideline 808fa54: must keep _psl TXT in place
+	SecRequired  bool // private rule added on/after 2026-12-06: must publish security.txt
+	SecStatus    string
+	SecDetail    string
+	SecURL       string
+	SecContacts  string
+	SecExpires   time.Time
+	SecCheckedAt time.Time
 	TXTStatus    string
 	TXTRecords   string
 	TXTPRs       string
@@ -188,15 +196,18 @@ type Rule struct {
 	TargetName   string
 }
 
-const ruleCols = `r.id,r.section,r.raw,r.name,r.uname,r.kind,r.entity,r.submitter,r.line,r.target_id,r.active,r.first_seen,r.removed_at,r.exempt,r.keep_txt,r.txt_status,r.txt_records,r.txt_prs,r.txt_checked_at,COALESCE(t.name,'')`
+const ruleCols = `r.id,r.section,r.raw,r.name,r.uname,r.kind,r.entity,r.submitter,r.line,r.target_id,r.active,r.first_seen,r.removed_at,r.exempt,r.keep_txt,r.txt_status,r.txt_records,r.txt_prs,r.txt_checked_at,COALESCE(t.name,''),
+r.sec_required,r.sec_status,r.sec_detail,r.sec_url,r.sec_contacts,r.sec_expires,r.sec_checked_at`
 
 func scanRule(sc interface{ Scan(...any) error }) (Rule, error) {
 	var r Rule
-	var active, exempt, keep int
-	var fs, ra, tc int64
-	err := sc.Scan(&r.ID, &r.Section, &r.Raw, &r.Name, &r.UName, &r.Kind, &r.Entity, &r.Submitter, &r.Line, &r.TargetID, &active, &fs, &ra, &exempt, &keep, &r.TXTStatus, &r.TXTRecords, &r.TXTPRs, &tc, &r.TargetName)
-	r.Active, r.Exempt, r.KeepTXT = active == 1, exempt == 1, keep == 1
+	var active, exempt, keep, secReq int
+	var fs, ra, tc, se, sc2 int64
+	err := sc.Scan(&r.ID, &r.Section, &r.Raw, &r.Name, &r.UName, &r.Kind, &r.Entity, &r.Submitter, &r.Line, &r.TargetID, &active, &fs, &ra, &exempt, &keep, &r.TXTStatus, &r.TXTRecords, &r.TXTPRs, &tc, &r.TargetName,
+		&secReq, &r.SecStatus, &r.SecDetail, &r.SecURL, &r.SecContacts, &se, &sc2)
+	r.Active, r.Exempt, r.KeepTXT, r.SecRequired = active == 1, exempt == 1, keep == 1, secReq == 1
 	r.FirstSeen, r.RemovedAt, r.TXTCheckedAt = FromUnix(fs), FromUnix(ra), FromUnix(tc)
+	r.SecExpires, r.SecCheckedAt = FromUnix(se), FromUnix(sc2)
 	return r, err
 }
 
@@ -237,6 +248,8 @@ type RuleFilter struct {
 	Q, Section, Kind, TXT, Entity string
 	Active                        string // "1","0",""
 	Keep                          string // "1": must keep _psl TXT, "0": exempt (pre-808fa54), "": any
+	SecReq                        string // "1": must publish security.txt, "0": exempt (pre-2026-12-06), "": any
+	Sec                           string // security.txt status; "unchecked" = never checked
 	Sort                          string
 	Limit, Offset                 int
 }
@@ -265,6 +278,17 @@ func (s *Store) ListRules(f RuleFilter) ([]Rule, int) {
 	if f.Entity != "" {
 		where, args = append(where, "r.entity=?"), append(args, f.Entity)
 	}
+	switch f.SecReq {
+	case "1":
+		where = append(where, "r.section='private' AND r.sec_required=1")
+	case "0":
+		where = append(where, "r.section='private' AND r.sec_required=0")
+	}
+	if f.Sec == "unchecked" {
+		where = append(where, "r.sec_status=''")
+	} else if f.Sec != "" {
+		where, args = append(where, "r.sec_status=?"), append(args, f.Sec)
+	}
 	switch f.Keep {
 	case "1":
 		where = append(where, "r.section='private' AND r.keep_txt=1")
@@ -277,7 +301,7 @@ func (s *Store) ListRules(f RuleFilter) ([]Rule, int) {
 	case "0":
 		where = append(where, "r.active=0")
 	}
-	order := map[string]string{"name": "r.name", "line": "r.line", "entity": "r.entity, r.line", "txt": "r.txt_status, r.name", "first_seen": "r.first_seen DESC"}[f.Sort]
+	order := map[string]string{"name": "r.name", "line": "r.line", "entity": "r.entity, r.line", "txt": "r.txt_status, r.name", "sec": "r.sec_status, r.name", "first_seen": "r.first_seen DESC"}[f.Sort]
 	if order == "" {
 		order = "r.line"
 	}
@@ -328,6 +352,50 @@ func (s *Store) RefreshExemptions(exempt map[string]bool) error {
 		tx.Exec(`UPDATE rules SET txt_status='missing' WHERE exempt=0 AND txt_status='exempt'`)
 		return nil
 	})
+}
+
+// SaveSecTxtTx persists a rule's security.txt result.
+func SaveSecTxtTx(tx *sql.Tx, id int64, status, detail, url, contacts string, expires, at time.Time) error {
+	_, err := tx.Exec(`UPDATE rules SET sec_status=?, sec_detail=?, sec_url=?, sec_contacts=?, sec_expires=?, sec_checked_at=? WHERE id=?`,
+		status, detail, url, contacts, Unix(expires), at.Unix(), id)
+	return err
+}
+
+// SecFailingByTarget returns, per target, the required rules whose last
+// conclusive security.txt check failed (missing / invalid / expired).
+func (s *Store) SecFailingByTarget() map[int64][]string {
+	m := map[int64][]string{}
+	rows, err := s.R.Query(`SELECT target_id, name FROM rules WHERE active=1 AND section='private' AND sec_required=1 AND sec_status IN ('missing','invalid','expired') ORDER BY name`)
+	if err != nil {
+		return m
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var n string
+		if rows.Scan(&id, &n) == nil {
+			m[id] = append(m[id], n)
+		}
+	}
+	return m
+}
+
+// SecRequiredRules returns active private rules that must publish security.txt.
+func (s *Store) SecRequiredRules() ([]Rule, error) {
+	rows, err := s.R.Query(`SELECT ` + ruleCols + ` FROM rules r LEFT JOIN targets t ON t.id=r.target_id WHERE r.active=1 AND r.section='private' AND r.sec_required=1 ORDER BY r.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Rule
+	for rows.Next() {
+		r, err := scanRule(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // TXTMissingByTarget returns rule names with txt_status=missing per target.
@@ -507,8 +575,8 @@ func (s *Store) SyncList(ctx context.Context, l *psl.List, exempt map[string]boo
 				ruleTarget[ri] = ids[t.Section+"|"+t.Name]
 			}
 		}
-		insR, err := tx.Prepare(`INSERT INTO rules(section,raw,name,uname,kind,entity,submitter,line,target_id,active,first_seen,exempt,keep_txt) VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?)
-			ON CONFLICT(section,raw) DO UPDATE SET name=excluded.name, uname=excluded.uname, kind=excluded.kind, entity=excluded.entity, submitter=excluded.submitter, line=excluded.line, target_id=excluded.target_id, active=1, removed_at=0, exempt=excluded.exempt, keep_txt=excluded.keep_txt`)
+		insR, err := tx.Prepare(`INSERT INTO rules(section,raw,name,uname,kind,entity,submitter,line,target_id,active,first_seen,exempt,keep_txt,sec_required) VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?,?)
+			ON CONFLICT(section,raw) DO UPDATE SET name=excluded.name, uname=excluded.uname, kind=excluded.kind, entity=excluded.entity, submitter=excluded.submitter, line=excluded.line, target_id=excluded.target_id, active=1, removed_at=0, exempt=excluded.exempt, keep_txt=excluded.keep_txt, sec_required=excluded.sec_required`)
 		if err != nil {
 			return err
 		}
@@ -522,7 +590,8 @@ func (s *Store) SyncList(ctx context.Context, l *psl.List, exempt map[string]boo
 			}
 			ex := r.Section == psl.SectionPrivate && exempt[r.Name]
 			keep := r.Section == psl.SectionPrivate && KeepTXT(r.Raw)
-			if _, err := insR.Exec(r.Section, r.Raw, r.Name, r.UName, r.Kind, r.Entity, r.Submitter, r.Line, ruleTarget[i], now, b2i(ex), b2i(keep)); err != nil {
+			sec := r.Section == psl.SectionPrivate && SecTxtRequired(r.Raw)
+			if _, err := insR.Exec(r.Section, r.Raw, r.Name, r.UName, r.Kind, r.Entity, r.Submitter, r.Line, ruleTarget[i], now, b2i(ex), b2i(keep), b2i(sec)); err != nil {
 				return err
 			}
 		}
@@ -602,6 +671,7 @@ type TargetFilter struct {
 	OnlyFlagged   bool
 	Unacked       bool
 	TXT           string // "missing" (txt_missing>0) | "ok"
+	SecTxt        string // "failing": has required rules without a valid security.txt
 	ExpBefore     time.Time
 	ExpAfter      time.Time
 	CreatedAfter  time.Time
@@ -621,7 +691,7 @@ func FilterFromQuery(get func(string) string) TargetFilter {
 	f := TargetFilter{
 		Q: strings.TrimSpace(get("q")), Section: get("section"), TLD: strings.ToLower(get("tld")), Suffix: strings.ToLower(get("suffix")),
 		Entity: get("entity"), RegSource: get("regsrc"), DNSState: get("dns"), DNSStatus: get("dnsstatus"), RDAP: get("rdap"), Flag: get("flag"),
-		TXT: get("txt"), NS: strings.ToLower(strings.TrimSpace(get("ns"))), Sort: get("sort"), Desc: get("desc") == "1",
+		TXT: get("txt"), SecTxt: get("sectxt"), NS: strings.ToLower(strings.TrimSpace(get("ns"))), Sort: get("sort"), Desc: get("desc") == "1",
 		OnlyFlagged: get("flagged") == "1", Unacked: get("unacked") == "1", Parked: get("parked") == "1", Inactive: get("inactive") == "1",
 	}
 	f.MinSev, _ = strconv.Atoi(get("minsev"))
@@ -705,6 +775,9 @@ func (f TargetFilter) where() (string, []any) {
 	case "ok":
 		w = append(w, "txt_missing=0 AND txt_checked>0")
 	}
+	if f.SecTxt == "failing" {
+		w = append(w, "sec_failing>0")
+	}
 	if !f.ExpBefore.IsZero() {
 		w, a = append(w, "rdap_expires>0 AND rdap_expires<?"), append(a, f.ExpBefore.Unix())
 	}
@@ -782,20 +855,21 @@ type Counts struct {
 	ByRDAP     map[string]map[string]int
 	ByFlag     map[string]map[string]int
 	TXTMissing int
+	SecFailing int
 	Unacked    map[string]int
 }
 
 func (s *Store) Counts() Counts {
 	c := Counts{BySection: map[string]int{}, BySev: map[string]map[int]int{}, ByDNS: map[string]map[string]int{}, ByRDAP: map[string]map[string]int{}, ByFlag: map[string]map[string]int{}, Unacked: map[string]int{}}
-	rows, err := s.R.Query(`SELECT section, severity, dns_state, rdap_result, flag_types, txt_missing, (acked_at=0 OR acked_at<flagged_since) FROM targets WHERE active=1`)
+	rows, err := s.R.Query(`SELECT section, severity, dns_state, rdap_result, flag_types, txt_missing, sec_failing, (acked_at=0 OR acked_at<flagged_since) FROM targets WHERE active=1`)
 	if err != nil {
 		return c
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var sec, dns, rd, ft string
-		var sev, txtm, unacked int
-		if rows.Scan(&sec, &sev, &dns, &rd, &ft, &txtm, &unacked) != nil {
+		var sev, txtm, secf, unacked int
+		if rows.Scan(&sec, &sev, &dns, &rd, &ft, &txtm, &secf, &unacked) != nil {
 			continue
 		}
 		c.BySection[sec]++
@@ -815,6 +889,9 @@ func (s *Store) Counts() Counts {
 		}
 		if txtm > 0 {
 			c.TXTMissing++
+		}
+		if secf > 0 {
+			c.SecFailing++
 		}
 		if sev >= 2 && unacked == 1 {
 			c.Unacked[sec]++

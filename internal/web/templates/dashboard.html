@@ -51,7 +51,8 @@
         <td class="num">{{if $i}}<a href="/targets?section=icann&flag={{$f}}">{{$i}}</a>{{else}}0{{end}}</td></tr>{{end}}
       {{end}}
     </table>
-    <p class="small">Private targets with rules missing _psl TXT: <a href="/targets?section=private&txt=missing">{{$d.Counts.TXTMissing}}</a></p>
+    <p class="small">Private targets with rules missing _psl TXT: <a href="/targets?section=private&txt=missing">{{$d.Counts.TXTMissing}}</a> ·
+      without a required security.txt: <a href="/targets?section=private&sectxt=failing">{{$d.Counts.SecFailing}}</a></p>
   </div>
   <div class="box">
     <h3>Scheduled jobs</h3>

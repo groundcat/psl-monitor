@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS targets (
 
 	txt_checked INTEGER NOT NULL DEFAULT 0,
 	txt_missing INTEGER NOT NULL DEFAULT 0,
+	sec_failing INTEGER NOT NULL DEFAULT 0,
 
 	flags TEXT NOT NULL DEFAULT '[]',
 	flag_types TEXT NOT NULL DEFAULT '',
@@ -132,6 +133,13 @@ CREATE TABLE IF NOT EXISTS rules (
 	removed_at INTEGER NOT NULL DEFAULT 0,
 	exempt INTEGER NOT NULL DEFAULT 0,
 	keep_txt INTEGER NOT NULL DEFAULT 0,
+	sec_required INTEGER NOT NULL DEFAULT 0,
+	sec_status TEXT NOT NULL DEFAULT '',
+	sec_detail TEXT NOT NULL DEFAULT '',
+	sec_url TEXT NOT NULL DEFAULT '',
+	sec_contacts TEXT NOT NULL DEFAULT '',
+	sec_expires INTEGER NOT NULL DEFAULT 0,
+	sec_checked_at INTEGER NOT NULL DEFAULT 0,
 	txt_status TEXT NOT NULL DEFAULT '',
 	txt_records TEXT NOT NULL DEFAULT '',
 	txt_prs TEXT NOT NULL DEFAULT '',
@@ -227,6 +235,14 @@ func (s *Store) migrate() error {
 	add := []struct{ table, col, def string }{
 		{"targets", "rdap_source", "TEXT NOT NULL DEFAULT ''"},
 		{"rules", "keep_txt", "INTEGER NOT NULL DEFAULT 0"},
+		{"rules", "sec_required", "INTEGER NOT NULL DEFAULT 0"},
+		{"rules", "sec_status", "TEXT NOT NULL DEFAULT ''"},
+		{"rules", "sec_detail", "TEXT NOT NULL DEFAULT ''"},
+		{"rules", "sec_url", "TEXT NOT NULL DEFAULT ''"},
+		{"rules", "sec_contacts", "TEXT NOT NULL DEFAULT ''"},
+		{"rules", "sec_expires", "INTEGER NOT NULL DEFAULT 0"},
+		{"rules", "sec_checked_at", "INTEGER NOT NULL DEFAULT 0"},
+		{"targets", "sec_failing", "INTEGER NOT NULL DEFAULT 0"},
 	}
 	for _, a := range add {
 		var n int
@@ -243,20 +259,23 @@ func (s *Store) migrate() error {
 	if _, err := s.W.Exec(`UPDATE targets SET rdap_source='rdap' WHERE rdap_source='' AND rdap_result IN ('found','not_found')`); err != nil {
 		return err
 	}
-	return s.refreshKeepTXT()
+	if err := s.refreshRequirement("keep_txt", KeepTXT); err != nil {
+		return err
+	}
+	return s.refreshRequirement("sec_required", SecTxtRequired)
 }
 
-// refreshKeepTXT recomputes rules.keep_txt: private rules added after the
-// 808fa54 guideline change must keep their _psl TXT record in place.
-func (s *Store) refreshKeepTXT() error {
+// refreshRequirement recomputes a per-rule requirement column for private
+// rules (e.g. keep_txt, sec_required) from the embedded baselines.
+func (s *Store) refreshRequirement(col string, required func(raw string) bool) error {
 	return s.Tx(context.Background(), func(tx *sql.Tx) error {
-		rows, err := tx.Query(`SELECT id, raw, keep_txt FROM rules WHERE section='private'`)
+		rows, err := tx.Query(`SELECT id, raw, ` + col + ` FROM rules WHERE section='private'`)
 		if err != nil {
 			return err
 		}
 		type upd struct {
-			id   int64
-			keep int
+			id  int64
+			val int
 		}
 		var ups []upd
 		for rows.Next() {
@@ -267,13 +286,13 @@ func (s *Store) refreshKeepTXT() error {
 				rows.Close()
 				return err
 			}
-			if k := b2i(KeepTXT(raw)); k != cur {
-				ups = append(ups, upd{id, k})
+			if v := b2i(required(raw)); v != cur {
+				ups = append(ups, upd{id, v})
 			}
 		}
 		rows.Close()
 		for _, u := range ups {
-			if _, err := tx.Exec(`UPDATE rules SET keep_txt=? WHERE id=?`, u.keep, u.id); err != nil {
+			if _, err := tx.Exec(`UPDATE rules SET `+col+`=? WHERE id=?`, u.val, u.id); err != nil {
 				return err
 			}
 		}
@@ -284,6 +303,10 @@ func (s *Store) refreshKeepTXT() error {
 // KeepTXT reports whether a private rule is required to keep its _psl TXT
 // record as a signal that continued inclusion is desired.
 func KeepTXT(raw string) bool { return !compliance.KeepTXTExempt(raw) }
+
+// SecTxtRequired reports whether a private rule is required to publish
+// https://<suffix>/.well-known/security.txt (added on/after 2026-12-06).
+func SecTxtRequired(raw string) bool { return !compliance.SecTxtExempt(raw) }
 
 // Close closes both pools.
 func (s *Store) Close() error {

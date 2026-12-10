@@ -1,0 +1,48 @@
+{{define "content"}}
+{{$d := .Data}}{{$f := $d.Filter}}
+<h1>security.txt compliance (private section)</h1>
+<p class="muted">Every private suffix submitted from <b>{{$d.Effective}}</b> on must publish an <a href="https://www.rfc-editor.org/rfc/rfc9116" rel="noopener noreferrer" target="_blank">RFC 9116</a> file at <code>https://&lt;suffix&gt;/.well-known/security.txt</code> with a <code>Contact</code> field (<a href="{{$d.TemplateURL}}" rel="noopener noreferrer" target="_blank">PR template</a>, "Abuse Contact"). Wildcard rules are checked at their base name.
+Rules already on the list at PSL commit <code>{{$d.BaselineShort}}</code> (the last commit before {{$d.Effective}}) are exempt and are not fetched.</p>
+
+<table class="compact" style="width:auto">
+  <tr>{{range $d.TXTOpts}}<th>{{.}}</th>{{end}}<th>required</th><th>exempt</th></tr>
+  <tr>{{range $d.TXTOpts}}<td class="num"><a href="/security-txt?sec={{.}}">{{index $d.Counts .}}</a></td>{{end}}
+    <td class="num"><a href="/security-txt?secreq=1&sec=">{{$d.Required}}</a></td><td class="num"><a href="/security-txt?secreq=0&sec=">{{$d.Exempt}}</a></td></tr>
+</table>
+<p class="small"><b>valid</b> = HTTPS, HTTP 200, <code>text/plain</code>, a <code>Contact</code> field and an RFC 3339 <code>Expires</code> in the future ·
+<b>expired</b> = the file's <code>Expires</code> date has passed · <b>invalid</b> = served but not usable (wrong content type, no Contact/Expires, TLS error, redirect to plain HTTP) ·
+<b>missing</b> = not published (404, no HTTPS server, name does not resolve) · <b>unknown</b> = inconclusive (timeout, 5xx), the last conclusive result is kept.
+These are the same checks the PSL's own validator (<code>psltool</code>) runs on new submissions.</p>
+
+<div class="actions">
+  {{if $.Admin}}<form method="post" action="/runs/start" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="kind" value="sectxt"><input type="hidden" name="back" value="/security-txt"><button class="primary">run security.txt scan</button></form>{{end}}
+  {{if $d.HasRun}}<span class="muted">last scan: <a href="/run/{{$d.LastRun.ID}}">#{{$d.LastRun.ID}}</a> <span class="st st-{{$d.LastRun.Status}}">{{$d.LastRun.Status}}</span> {{ago $d.LastRun.StartedAt}}</span>{{else}}<span class="muted">never scanned</span>{{end}}
+</div>
+
+<form class="filters" method="get" action="/security-txt">
+  <label>search <input type="search" name="q" value="{{$f.Q}}" size="30"></label>
+  <label>requirement <select name="secreq"><option value="1" {{if eq $f.SecReq "1"}}selected{{end}}>required (added from {{$d.Effective}})</option><option value="0" {{if eq $f.SecReq "0"}}selected{{end}}>exempt (listed before)</option><option value="" {{if eq $f.SecReq ""}}selected{{end}}>any</option></select></label>
+  <label>status <select name="sec"><option value="">any</option>{{range $d.TXTOpts}}<option {{if eq $f.Sec .}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <input type="hidden" name="section" value="private">
+  <label>sort <select name="sort">{{range (split ",first_seen,name,entity,sec,line,")}}{{if .}}<option {{if eq $f.Sort .}}selected{{end}}>{{.}}</option>{{end}}{{end}}</select></label>
+  <button class="primary">apply</button> <a class="btn" href="/security-txt">reset</a>
+</form>
+<p class="muted">{{$d.Total}} rules</p>
+<table class="compact">
+  <tr><th>rule</th><th>target</th><th>entity</th><th>first seen</th><th>security.txt</th><th>detail</th><th>contact</th><th>expires</th><th>checked</th></tr>
+  {{range $d.Items}}
+  <tr>
+    <td class="wrap">{{.Raw}}{{if not .Active}} <span class="tag">removed</span>{{end}}</td>
+    <td class="wrap"><a href="/target/{{.TargetID}}">{{.TargetName}}</a></td>
+    <td class="small">{{.Entity}}</td>
+    <td class="nowrap small">{{date .FirstSeen}}</td>
+    <td>{{template "sectag" .}}</td>
+    <td class="small wrap">{{.SecDetail}}</td>
+    <td class="small wrap">{{.SecContacts}}</td>
+    <td class="nowrap small">{{date .SecExpires}}</td>
+    <td class="nowrap small">{{if .SecRequired}}{{ago .SecCheckedAt}}{{end}}</td>
+  </tr>
+  {{else}}<tr><td colspan="9" class="muted">No rules.</td></tr>{{end}}
+</table>
+{{template "pager" (pg $d.Page $d.Pages $.Q)}}
+{{end}}

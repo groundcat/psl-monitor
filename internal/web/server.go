@@ -173,6 +173,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	public("GET /search", s.search)
 	public("GET /rules", s.rules)
 	public("GET /txt", s.txtPage)
+	public("GET /security-txt", s.secTxtPage)
 	public("GET /events", s.events)
 	public("GET /snapshots", s.snapshots)
 	public("GET /snapshot/{id}", s.snapshotDetail)

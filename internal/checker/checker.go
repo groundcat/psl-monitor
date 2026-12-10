@@ -30,6 +30,7 @@ const (
 	KindDNSICANN   = "dns_icann"   // weekly NS check of ICANN suffixes
 	KindRDAP       = "rdap"        // full RDAP scan (scope: private|icann|all)
 	KindTXT        = "txt"         // _psl TXT compliance scan of private rules
+	KindSecTxt     = "sectxt"      // security.txt scan of private rules added on/after 2026-12-06
 	KindSync       = "sync"        // PSL download + diff only
 	KindReport     = "report"      // weekly email report
 	KindRecheck    = "recheck"     // ad-hoc check of selected targets
@@ -37,7 +38,7 @@ const (
 
 var KindLabels = map[string]string{
 	KindDNSPrivate: "DNS check (private)", KindDNSICANN: "DNS check (ICANN)", KindRDAP: "RDAP scan",
-	KindTXT: "_psl TXT scan", KindSync: "PSL sync", KindReport: "Email report", KindRecheck: "Re-check",
+	KindTXT: "_psl TXT scan", KindSecTxt: "security.txt scan", KindSync: "PSL sync", KindReport: "Email report", KindRecheck: "Re-check",
 }
 
 // Config holds tunables (from settings).
@@ -48,6 +49,8 @@ type Config struct {
 	DNSWorkers    int
 	RDAPWorkers   int
 	TXTWorkers    int
+	SecTxtWorkers int           // concurrent security.txt fetches
+	SecTxtTimeout time.Duration // per-fetch HTTP timeout
 	TargetTimeout time.Duration
 	RDAPMaxAge    time.Duration // re-query RDAP for flagged targets if cache older than this
 	AutoRDAP      bool          // RDAP-confirm DNS anomalies automatically
@@ -193,6 +196,7 @@ var conflicts = map[string][]string{
 	KindDNSICANN:   {KindDNSICANN, KindRecheck},
 	KindRDAP:       {KindRDAP},
 	KindTXT:        {KindTXT},
+	KindSecTxt:     {KindSecTxt},
 	KindSync:       {KindSync},
 	KindReport:     {KindReport},
 	KindRecheck:    {KindDNSPrivate, KindDNSICANN},
@@ -379,7 +383,10 @@ func (r *run) exec(ctx context.Context, ids []int64) error {
 			if err := r.rdapPhase(ctx, ts, true); err != nil {
 				return err
 			}
-			return r.txtPhase(ctx, ts, true)
+			if err := r.txtPhase(ctx, ts, true); err != nil {
+				return err
+			}
+			return r.secTxtPhase(ctx, ts, true)
 		}
 		return nil
 	case KindRDAP:
@@ -400,6 +407,11 @@ func (r *run) exec(ctx context.Context, ids []int64) error {
 			r.logf("warn", "PSL sync failed, continuing with stored list: %v", err)
 		}
 		return r.txtPhase(ctx, nil, false)
+	case KindSecTxt:
+		if _, err := r.sync(ctx); err != nil {
+			r.logf("warn", "PSL sync failed, continuing with stored list: %v", err)
+		}
+		return r.secTxtPhase(ctx, nil, false)
 	case KindReport:
 		return fmt.Errorf("report runs are executed by the scheduler")
 	}
@@ -514,17 +526,32 @@ func (w *writer) close() error {
 
 // ---- evaluation
 
-func (r *run) evaluate(t *store.Target, txtMissing []string, txtChecked int) {
+// ruleStatus is per-target rule compliance loaded once per evaluation pass.
+type ruleStatus struct {
+	txtMissing map[int64][]string
+	txtChecked map[int64]int
+	secFailing map[int64][]string
+}
+
+func (r *run) loadRuleStatus() ruleStatus {
+	st := r.c.Store
+	return ruleStatus{txtMissing: st.TXTMissingByTarget(), txtChecked: st.TXTCheckedByTarget(), secFailing: st.SecFailingByTarget()}
+}
+
+func (r *run) evaluate(t *store.Target, rs ruleStatus) {
+	txtMissing, txtChecked := rs.txtMissing[t.ID], rs.txtChecked[t.ID]
 	cfg := r.c.Config()
 	in := analyze.Input{Section: t.Section, DNS: t.DNS, RDAP: t.RDAP, ParkedNS: t.ParkedNS, Grace: cfg.Grace, StaleICANNDays: cfg.StaleICANNDays, Now: time.Now()}
 	if t.Section == psl.SectionPrivate {
 		in.TXT = analyze.TXTInfo{Checked: txtChecked, Missing: txtMissing}
+		in.SecTxtFailing = rs.secFailing[t.ID]
 	}
 	prevTypes := t.FlagTypes
 	t.Flags = analyze.Evaluate(in)
 	t.Severity = analyze.MaxSeverity(t.Flags)
 	t.FlagTypes = store.FlagTypeString(t.Flags)
 	t.TXTChecked, t.TXTMissing = txtChecked, len(txtMissing)
+	t.SecFailing = len(in.SecTxtFailing)
 	if t.Severity >= analyze.SevLow {
 		if t.FlaggedSince.IsZero() || prevTypes != t.FlagTypes && newFlags(prevTypes, t.FlagTypes) {
 			t.FlaggedSince = time.Now()
@@ -559,8 +586,7 @@ func (r *run) dnsPhase(ctx context.Context, ts []*store.Target, autoRDAP bool) e
 	cfg := r.c.Config()
 	r.phase(fmt.Sprintf("DNS NS lookups (%d targets)", len(ts)))
 	r.beginPhase(len(ts), false)
-	txtMissing := r.c.Store.TXTMissingByTarget()
-	txtChecked := r.c.Store.TXTCheckedByTarget()
+	rst := r.loadRuleStatus()
 	w := newWriter(r.c.Store, r.logf)
 	var confirmMu sync.Mutex
 	var confirm []*store.Target
@@ -587,7 +613,7 @@ func (r *run) dnsPhase(ctx context.Context, ts []*store.Target, autoRDAP bool) e
 		} else if dnscheck.IsMissing(lk.Status) {
 			t.ParkedNS = nil
 		}
-		r.evaluate(t, txtMissing[t.ID], txtChecked[t.ID])
+		r.evaluate(t, rst)
 		tt := *t
 		w.put(func(tx *sql.Tx) error {
 			if err := store.SaveDNSTx(tx, &tt); err != nil {
@@ -650,8 +676,7 @@ func (r *run) rdapPhase(ctx context.Context, ts []*store.Target, sub bool) error
 	r.phase(fmt.Sprintf("RDAP lookups (%d targets)", len(ts)))
 	r.rdap.ResetCircuits()
 	r.beginPhase(len(ts), sub)
-	txtMissing := r.c.Store.TXTMissingByTarget()
-	txtChecked := r.c.Store.TXTCheckedByTarget()
+	rst := r.loadRuleStatus()
 	w := newWriter(r.c.Store, r.logf)
 
 	lookupOne := func(ctx context.Context, t *store.Target) {
@@ -670,7 +695,7 @@ func (r *run) rdapPhase(ctx context.Context, ts []*store.Target, sub bool) error
 		if d.Result == rdap.ResultError {
 			r.rs.errs.Add(1)
 		}
-		r.evaluate(t, txtMissing[t.ID], txtChecked[t.ID])
+		r.evaluate(t, rst)
 		tt := *t
 		w.put(func(tx *sql.Tx) error {
 			if err := store.SaveRDAPTx(tx, &tt); err != nil {
@@ -884,15 +909,14 @@ func (r *run) txtPhase(ctx context.Context, only []*store.Target, sub bool) erro
 
 // reevaluateTargets reloads and re-evaluates specific targets.
 func (r *run) reevaluateTargets(ts []*store.Target) error {
-	txtMissing := r.c.Store.TXTMissingByTarget()
-	txtChecked := r.c.Store.TXTCheckedByTarget()
+	rst := r.loadRuleStatus()
 	w := newWriter(r.c.Store, r.logf)
 	for _, old := range ts {
 		t, err := r.c.Store.GetTarget(old.ID)
 		if err != nil {
 			continue
 		}
-		r.evaluate(t, txtMissing[t.ID], txtChecked[t.ID])
+		r.evaluate(t, rst)
 		tt := *t
 		w.put(func(tx *sql.Tx) error {
 			if err := store.SaveFlagsTx(tx, &tt); err != nil {
@@ -911,11 +935,10 @@ func (r *run) reevaluate(ctx context.Context, section string) error {
 	if err != nil {
 		return err
 	}
-	txtMissing := r.c.Store.TXTMissingByTarget()
-	txtChecked := r.c.Store.TXTCheckedByTarget()
+	rst := r.loadRuleStatus()
 	w := newWriter(r.c.Store, r.logf)
 	for _, t := range ts {
-		r.evaluate(t, txtMissing[t.ID], txtChecked[t.ID])
+		r.evaluate(t, rst)
 		tt := *t
 		w.put(func(tx *sql.Tx) error { return store.SaveFlagsTx(tx, &tt) })
 	}

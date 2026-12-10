@@ -92,13 +92,14 @@
 
 <h2>PSL rules covered ({{len $d.Rules}})</h2>
 <table class="compact">
-  <tr><th>rule</th><th>kind</th><th>line</th><th>entity</th><th>submitter</th>{{if eq $t.Section "private"}}<th>_psl TXT</th><th>record / PR</th><th>checked</th>{{end}}<th>active</th></tr>
+  <tr><th>rule</th><th>kind</th><th>line</th><th>entity</th><th>submitter</th>{{if eq $t.Section "private"}}<th>_psl TXT</th><th>record / PR</th><th>checked</th><th>security.txt</th>{{end}}<th>active</th></tr>
   {{range $d.Rules}}
   <tr>
     <td class="wrap">{{.Raw}}</td><td>{{.Kind}}</td><td class="num">{{.Line}}</td><td>{{.Entity}}</td><td class="small">{{.Submitter}}</td>
     {{if eq $t.Section "private"}}<td><span class="st st-{{.TXTStatus}} {{if eq .TXTStatus "missing"}}txt{{end}}">{{or .TXTStatus "unchecked"}}</span>{{if .Exempt}} <span class="tag">exempt</span>{{end}}{{template "keeptag" .}}</td>
     <td class="small wrap">{{if .TXTPRs}}{{range (split .TXTPRs)}}<a href="https://github.com/publicsuffix/list/pull/{{.}}" rel="noopener noreferrer" target="_blank">#{{.}}</a> {{end}}{{else}}{{.TXTRecords}}{{end}}</td>
-    <td class="small nowrap">{{ago .TXTCheckedAt}}</td>{{end}}
+    <td class="small nowrap">{{ago .TXTCheckedAt}}</td>
+    <td>{{template "sectag" .}}{{if .SecDetail}}<div class="small muted">{{.SecDetail}}</div>{{end}}</td>{{end}}
     <td>{{if .Active}}yes{{else}}removed {{date .RemovedAt}}{{end}}</td>
   </tr>
   {{end}}
