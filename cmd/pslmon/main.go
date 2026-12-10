@@ -183,7 +183,13 @@ func main() {
 			}
 		}
 	}()
-	go sch.Run(ctx)
+	go func() {
+		// apply evaluation-rule changes from new releases to cached data right away
+		if err := ck.Reevaluate(ctx); err != nil {
+			log.Warn("startup re-evaluation failed", "err", err)
+		}
+		sch.Run(ctx)
+	}()
 
 	hs := &http.Server{Addr: env.Listen, Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 120 * time.Second}
 	go func() {

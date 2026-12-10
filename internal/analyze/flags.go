@@ -50,6 +50,11 @@ const (
 	FlagInconsistent    = "inconsistent"     // resolvers disagree
 )
 
+// StaleICANNExpiry is how long past its expiry date an ICANN suffix's
+// registry record may linger before the date is treated as meaningless
+// (registry-reserved object) and no longer flagged as expired.
+const StaleICANNExpiry = 365 * 24 * time.Hour
+
 // FlagTypes is the ordered list for UI filters.
 var FlagTypes = []string{FlagExpired, FlagDropped, FlagRDAPVanished, FlagReRegistered, FlagPendingDelete, FlagHold,
 	FlagDefunct, FlagNSMissing, FlagNeverResolved, FlagChanged, FlagChanging, FlagParked, FlagAppeared,
@@ -57,7 +62,7 @@ var FlagTypes = []string{FlagExpired, FlagDropped, FlagRDAPVanished, FlagReRegis
 
 // FlagHelp describes each flag for the UI.
 var FlagHelp = map[string]string{
-	FlagExpired:         "RDAP expiration date is in the past",
+	FlagExpired:         "RDAP expiration date is in the past (ICANN suffixes expired more than a year ago are treated as registry-reserved and not flagged)",
 	FlagDropped:         "RDAP says the domain does not exist (deleted / available for registration)",
 	FlagRDAPVanished:    "RDAP previously returned a record, now returns 404",
 	FlagReRegistered:    "RDAP creation date differs from the cached one: domain was re-registered",
@@ -128,9 +133,13 @@ func Evaluate(in Input) []Flag {
 	dnsChanged := d.State == DNSChanged || d.State == DNSChanging
 
 	// --- RDAP-based findings
-	rdapExpired := false
-	if r.Result == "found" && !r.Expires.IsZero() && r.Expires.Before(now) {
-		rdapExpired = true
+	expired := r.Result == "found" && !r.Expires.IsZero() && r.Expires.Before(now)
+	// An ICANN suffix whose registry record still exists long after its expiry
+	// date is almost always a registry-reserved object: the date is stale
+	// bookkeeping, not a lapse anyone can exploit.
+	staleExpiry := expired && !priv && now.Sub(r.Expires) > StaleICANNExpiry
+	rdapExpired := expired && !staleExpiry
+	if rdapExpired {
 		days := int(now.Sub(r.Expires).Hours() / 24)
 		sev := SevHigh
 		switch {
@@ -173,7 +182,7 @@ func Evaluate(in Input) []Flag {
 			}
 		}
 	}
-	if r.Result == "found" && !rdapExpired && !r.Expires.IsZero() {
+	if r.Result == "found" && !expired && !r.Expires.IsZero() {
 		left := r.Expires.Sub(now)
 		days := int(left.Hours() / 24)
 		switch {
@@ -194,7 +203,7 @@ func Evaluate(in Input) []Flag {
 	}
 
 	// --- DNS-based findings, confidence raised/lowered by RDAP
-	rdapHealthy := r.Result == "found" && !rdapExpired && (r.Expires.IsZero() || r.Expires.After(now))
+	rdapHealthy := r.Result == "found" && !expired
 	rdapGone := r.Result == "not_found" || rdapExpired
 	switch d.State {
 	case DNSDefunct:
@@ -203,6 +212,8 @@ func Evaluate(in Input) []Flag {
 			add(FlagDefunct, SevCritical, ConfConfirmed, "no NS for %d days (%s), RDAP confirms not registered/expired", d.MissingDays, d.LastStatus)
 		case rdapHealthy:
 			add(FlagDefunct, SevMedium, ConfHigh, "no NS for %d days (%s) but registration is active: broken/lame delegation", d.MissingDays, d.LastStatus)
+		case staleExpiry:
+			add(FlagDefunct, SevHigh, ConfMedium, "no NS for %d days (%s); registry record has a stale expiry date (%s)", d.MissingDays, d.LastStatus, r.Expires.Format("2006-01-02"))
 		default:
 			add(FlagDefunct, SevHigh, ConfMedium, "no NS for %d days (%s); RDAP unavailable, possibly expired", d.MissingDays, d.LastStatus)
 		}

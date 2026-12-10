@@ -88,6 +88,11 @@ stored whenever the content changes.
 
 Each finding also carries a confidence (`confirmed` / `high` / `medium` / `low`). See the in-app **Help** page.
 
+**Stale ICANN expiry dates.** If an ICANN-section suffix still has a registry record more than one
+year after its expiry date, the record is almost certainly a registry-reserved object and the date
+means nothing, so `expired` is not raised. Other signals, such as defunct DNS or hold status, are
+still evaluated. Private-section domains are always flagged when expired.
+
 ## WHOIS fallback
 
 RDAP is always tried first. Many ccTLDs have no RDAP, and some registries' RDAP servers time out

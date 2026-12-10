@@ -256,8 +256,28 @@ func TestReRegisteredIgnoresSubDay(t *testing.T) {
 func TestICANNPlaceholders(t *testing.T) {
 	now := day(0)
 	d := NSState{State: DNSNoNS, NegDays: 3, LastStatus: "nxdomain"}
-	f := Evaluate(Input{Section: "icann", DNS: d, RDAP: RDAPInfo{Result: "found", Expires: day(-900), Statuses: []string{"server hold"}}, Now: now})
-	if MaxSeverity(f) != SevMedium {
+	f := Evaluate(Input{Section: "icann", DNS: d, RDAP: RDAPInfo{Result: "found", Expires: day(-200), Statuses: []string{"server hold"}}, Now: now})
+	if MaxSeverity(f) != SevMedium || f[0].Type != FlagExpired {
+		t.Fatalf("%+v", f)
+	}
+	// expired for more than a year: registry-reserved object, expiry not flagged
+	f = Evaluate(Input{Section: "icann", DNS: d, RDAP: RDAPInfo{Result: "found", Expires: day(-900), Statuses: []string{"server hold"}}, Now: now})
+	if MaxSeverity(f) != SevLow || hasType(f, FlagExpired) {
+		t.Fatalf("%+v", f)
+	}
+	f = Evaluate(Input{Section: "icann", DNS: NSState{State: DNSOK, Current: []string{"a"}}, RDAP: RDAPInfo{Result: "found", Expires: day(-400)}, Now: now})
+	if len(f) != 0 {
+		t.Fatalf("%+v", f)
+	}
+	// the exemption is ICANN-only: private domains expired long ago stay critical
+	f = Evaluate(Input{Section: "private", DNS: NSState{State: DNSOK, Current: []string{"a"}}, RDAP: RDAPInfo{Result: "found", Expires: day(-900)}, Now: now})
+	if !hasType(f, FlagExpired) {
+		t.Fatalf("%+v", f)
+	}
+	// a delegated suffix that went defunct with a stale expiry is still notable
+	dd := NSState{State: DNSDefunct, MissingDays: 5, Baseline: []string{"a"}, LastStatus: "nxdomain"}
+	f = Evaluate(Input{Section: "icann", DNS: dd, RDAP: RDAPInfo{Result: "found", Expires: day(-900)}, Grace: 5, Now: now})
+	if MaxSeverity(f) != SevHigh || hasType(f, FlagExpired) {
 		t.Fatalf("%+v", f)
 	}
 	// a delegated suffix that went defunct with an expired registration is critical
@@ -266,6 +286,15 @@ func TestICANNPlaceholders(t *testing.T) {
 	if MaxSeverity(f) != SevCritical {
 		t.Fatalf("%+v", f)
 	}
+}
+
+func hasType(f []Flag, typ string) bool {
+	for _, x := range f {
+		if x.Type == typ {
+			return true
+		}
+	}
+	return false
 }
 
 func TestMergeDuplicateFlags(t *testing.T) {
