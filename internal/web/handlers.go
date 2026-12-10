@@ -871,5 +871,5 @@ func (s *Server) help(w http.ResponseWriter, r *http.Request) {
 	for _, f := range analyze.FlagTypes {
 		fl = append(fl, fh{f, analyze.FlagHelp[f]})
 	}
-	s.render(w, r, "help", page{Title: "Help", Nav: "help", Data: map[string]any{"Flags": fl, "Grace": settings.Int(s.St, "grace_days")}})
+	s.render(w, r, "help", page{Title: "Help", Nav: "help", Data: map[string]any{"Flags": fl, "Grace": settings.Int(s.St, "grace_days"), "StaleDays": settings.Int(s.St, "stale_icann_expiry_days")}})
 }

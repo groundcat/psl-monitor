@@ -45,6 +45,7 @@ var Defs = []Def{
 	{Key: "whois_tld_qps", Label: "WHOIS per-TLD requests/minute", Default: "30", Kind: "int", Min: 1, Max: 600},
 	{Key: "whois_max_conc", Label: "WHOIS total concurrency", Default: "16", Kind: "int", Min: 1, Max: 128},
 	{Key: "whois_timeout_s", Label: "WHOIS request timeout (s)", Default: "40", Kind: "int", Min: 5, Max: 120, Help: "Upstream uses 10 s per WHOIS hop; web-based lookups can take several hops"},
+	{Key: "stale_icann_expiry_days", Label: "Stale ICANN expiry cutoff (days)", Default: strconv.Itoa(analyze.DefaultStaleICANNDays), Kind: "int", Min: 1, Max: 3650, Help: "An ICANN suffix whose registry record still exists this many days after its expiry date is treated as registry-reserved and not flagged as expired. Private domains are always flagged"},
 	{Key: "auto_rdap", Label: "Auto RDAP-confirm DNS anomalies", Default: "1", Kind: "bool"},
 	{Key: "rdap_max_age_days", Label: "RDAP cache max age for anomalies (days)", Default: "3", Kind: "int", Min: 1, Max: 365},
 	{Key: "parking_ns", Label: "Parking nameservers", Default: analyze.DefaultParkingNS, Kind: "textarea", Help: "Exact NS hosts; their parent domains also match unless generic"},
@@ -125,6 +126,8 @@ func CheckerConfig(st *store.Store) checker.Config {
 		TargetTimeout: time.Duration(Int(st, "target_timeout_s")) * time.Second,
 		RDAPMaxAge:    time.Duration(Int(st, "rdap_max_age_days")) * 24 * time.Hour,
 		AutoRDAP:      Get(st, "auto_rdap") == "1",
+
+		StaleICANNDays: Int(st, "stale_icann_expiry_days"),
 	}
 }
 

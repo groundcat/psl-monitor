@@ -269,6 +269,15 @@ func TestICANNPlaceholders(t *testing.T) {
 	if len(f) != 0 {
 		t.Fatalf("%+v", f)
 	}
+	// the cutoff is configurable
+	f = Evaluate(Input{Section: "icann", DNS: NSState{State: DNSOK, Current: []string{"a"}}, RDAP: RDAPInfo{Result: "found", Expires: day(-400)}, StaleICANNDays: 730, Now: now})
+	if !hasType(f, FlagExpired) {
+		t.Fatalf("%+v", f)
+	}
+	f = Evaluate(Input{Section: "icann", DNS: NSState{State: DNSOK, Current: []string{"a"}}, RDAP: RDAPInfo{Result: "found", Expires: day(-200)}, StaleICANNDays: 90, Now: now})
+	if len(f) != 0 {
+		t.Fatalf("%+v", f)
+	}
 	// the exemption is ICANN-only: private domains expired long ago stay critical
 	f = Evaluate(Input{Section: "private", DNS: NSState{State: DNSOK, Current: []string{"a"}}, RDAP: RDAPInfo{Result: "found", Expires: day(-900)}, Now: now})
 	if !hasType(f, FlagExpired) {

@@ -50,10 +50,8 @@ const (
 	FlagInconsistent    = "inconsistent"     // resolvers disagree
 )
 
-// StaleICANNExpiry is how long past its expiry date an ICANN suffix's
-// registry record may linger before the date is treated as meaningless
-// (registry-reserved object) and no longer flagged as expired.
-const StaleICANNExpiry = 365 * 24 * time.Hour
+// DefaultStaleICANNDays is the default for Input.StaleICANNDays.
+const DefaultStaleICANNDays = 365
 
 // FlagTypes is the ordered list for UI filters.
 var FlagTypes = []string{FlagExpired, FlagDropped, FlagRDAPVanished, FlagReRegistered, FlagPendingDelete, FlagHold,
@@ -62,7 +60,7 @@ var FlagTypes = []string{FlagExpired, FlagDropped, FlagRDAPVanished, FlagReRegis
 
 // FlagHelp describes each flag for the UI.
 var FlagHelp = map[string]string{
-	FlagExpired:         "RDAP expiration date is in the past (ICANN suffixes expired more than a year ago are treated as registry-reserved and not flagged)",
+	FlagExpired:         "RDAP expiration date is in the past (ICANN suffixes expired longer ago than the configured cutoff, 1 year by default, are treated as registry-reserved and not flagged)",
 	FlagDropped:         "RDAP says the domain does not exist (deleted / available for registration)",
 	FlagRDAPVanished:    "RDAP previously returned a record, now returns 404",
 	FlagReRegistered:    "RDAP creation date differs from the cached one: domain was re-registered",
@@ -116,7 +114,12 @@ type Input struct {
 	TXT      TXTInfo
 	ParkedNS []string // NS hosts matching parking patterns
 	Grace    int
-	Now      time.Time
+	// StaleICANNDays is how many days past its expiry date an ICANN suffix's
+	// registry record may linger before the date is treated as meaningless
+	// (registry-reserved object) and no longer flagged as expired.
+	// 0 means DefaultStaleICANNDays.
+	StaleICANNDays int
+	Now            time.Time
 }
 
 // Evaluate produces flags, sorted by severity descending.
@@ -137,7 +140,11 @@ func Evaluate(in Input) []Flag {
 	// An ICANN suffix whose registry record still exists long after its expiry
 	// date is almost always a registry-reserved object: the date is stale
 	// bookkeeping, not a lapse anyone can exploit.
-	staleExpiry := expired && !priv && now.Sub(r.Expires) > StaleICANNExpiry
+	staleDays := in.StaleICANNDays
+	if staleDays <= 0 {
+		staleDays = DefaultStaleICANNDays
+	}
+	staleExpiry := expired && !priv && now.Sub(r.Expires) > time.Duration(staleDays)*24*time.Hour
 	rdapExpired := expired && !staleExpiry
 	if rdapExpired {
 		days := int(now.Sub(r.Expires).Hours() / 24)

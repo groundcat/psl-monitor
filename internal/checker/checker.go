@@ -51,6 +51,8 @@ type Config struct {
 	TargetTimeout time.Duration
 	RDAPMaxAge    time.Duration // re-query RDAP for flagged targets if cache older than this
 	AutoRDAP      bool          // RDAP-confirm DNS anomalies automatically
+	// StaleICANNDays: ICANN suffixes expired longer than this are not flagged as expired.
+	StaleICANNDays int
 }
 
 // Progress is live run progress for the UI.
@@ -514,7 +516,7 @@ func (w *writer) close() error {
 
 func (r *run) evaluate(t *store.Target, txtMissing []string, txtChecked int) {
 	cfg := r.c.Config()
-	in := analyze.Input{Section: t.Section, DNS: t.DNS, RDAP: t.RDAP, ParkedNS: t.ParkedNS, Grace: cfg.Grace, Now: time.Now()}
+	in := analyze.Input{Section: t.Section, DNS: t.DNS, RDAP: t.RDAP, ParkedNS: t.ParkedNS, Grace: cfg.Grace, StaleICANNDays: cfg.StaleICANNDays, Now: time.Now()}
 	if t.Section == psl.SectionPrivate {
 		in.TXT = analyze.TXTInfo{Checked: txtChecked, Missing: txtMissing}
 	}
