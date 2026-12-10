@@ -31,6 +31,7 @@ const (
 	KindRDAP       = "rdap"        // full RDAP scan (scope: private|icann|all)
 	KindTXT        = "txt"         // _psl TXT compliance scan of private rules
 	KindSecTxt     = "sectxt"      // security.txt scan of private rules added on/after 2026-12-06
+	KindPRHist     = "prhist"      // PR history: PSL git log + GitHub PRs/issues + open-PR analysis (scope: ""|full)
 	KindSync       = "sync"        // PSL download + diff only
 	KindReport     = "report"      // weekly email report
 	KindRecheck    = "recheck"     // ad-hoc check of selected targets
@@ -38,7 +39,7 @@ const (
 
 var KindLabels = map[string]string{
 	KindDNSPrivate: "DNS check (private)", KindDNSICANN: "DNS check (ICANN)", KindRDAP: "RDAP scan",
-	KindTXT: "_psl TXT scan", KindSecTxt: "security.txt scan", KindSync: "PSL sync", KindReport: "Email report", KindRecheck: "Re-check",
+	KindTXT: "_psl TXT scan", KindSecTxt: "security.txt scan", KindPRHist: "PR history sync", KindSync: "PSL sync", KindReport: "Email report", KindRecheck: "Re-check",
 }
 
 // Config holds tunables (from settings).
@@ -86,6 +87,9 @@ type Checker struct {
 
 	mu      sync.Mutex
 	running map[int64]*runState
+
+	// PRHist runs a PR-history sync (set by main; nil = disabled).
+	PRHist func(ctx context.Context, full bool, logf func(level, format string, a ...any), progress func(total, done int)) error
 }
 
 type runState struct {
@@ -197,6 +201,7 @@ var conflicts = map[string][]string{
 	KindRDAP:       {KindRDAP},
 	KindTXT:        {KindTXT},
 	KindSecTxt:     {KindSecTxt},
+	KindPRHist:     {KindPRHist},
 	KindSync:       {KindSync},
 	KindReport:     {KindReport},
 	KindRecheck:    {KindDNSPrivate, KindDNSICANN},
@@ -412,6 +417,16 @@ func (r *run) exec(ctx context.Context, ids []int64) error {
 			r.logf("warn", "PSL sync failed, continuing with stored list: %v", err)
 		}
 		return r.secTxtPhase(ctx, nil, false)
+	case KindPRHist:
+		if r.c.PRHist == nil {
+			return fmt.Errorf("PR history is not configured")
+		}
+		return r.c.PRHist(ctx, r.scope == "full", r.logf, func(total, done int) {
+			if total > 0 {
+				r.rs.total.Store(int64(total))
+			}
+			r.rs.done.Store(int64(done))
+		})
 	case KindReport:
 		return fmt.Errorf("report runs are executed by the scheduler")
 	}
@@ -432,6 +447,10 @@ func (r *run) sync(ctx context.Context) (*store.SyncResult, error) {
 	}
 	r.snapshot = res.SnapshotID
 	if res.New {
+		// link newly added rules to already-ingested git history
+		if err := r.c.Store.RefreshRuleOrigins(ctx); err != nil {
+			r.logf("warn", "refresh rule origins: %v", err)
+		}
 		r.logf("info", "PSL %s (commit %s): +%d/-%d rules, +%d/-%d targets", l.Version, short(l.Commit), len(res.AddedRules), len(res.RemovedRules), res.AddedTargets, res.RemovedTargets)
 		r.stat("rules_added", len(res.AddedRules))
 		r.stat("rules_removed", len(res.RemovedRules))

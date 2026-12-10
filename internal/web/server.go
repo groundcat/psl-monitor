@@ -85,6 +85,26 @@ func (s *Server) parseTemplates() error {
 		"dur":      func(d time.Duration) string { return d.Round(time.Second).String() },
 		"ms":       func(d time.Duration) int64 { return d.Milliseconds() },
 		"isZero":   func(t time.Time) bool { return t.IsZero() },
+		// sortq toggles sorting by col (def: col is the default sort, which is descending)
+		"sortq": func(v url.Values, col string, def bool) template.URL {
+			cur := v.Get("sort")
+			desc := ""
+			if cur == col || (def && cur == "") {
+				if v.Get("desc") != "1" {
+					desc = "1"
+				}
+			}
+			return template.URL(withQuery(v, "sort", col, "desc", desc, "page", ""))
+		},
+		"ghurl":     func(n int) string { return ghRepo + "/pull/" + strconv.Itoa(n) },
+		"commiturl": func(h string) string { return ghRepo + "/commit/" + h },
+		"bugurl":    func(n int) string { return "https://bugzilla.mozilla.org/show_bug.cgi?id=" + strconv.Itoa(n) },
+		"short": func(h string) string {
+			if len(h) > 7 {
+				return h[:7]
+			}
+			return h
+		},
 		"seq": func(n int) []int {
 			out := make([]int, n)
 			for i := range out {
@@ -174,6 +194,10 @@ func (s *Server) Handler() (http.Handler, error) {
 	public("GET /rules", s.rules)
 	public("GET /txt", s.txtPage)
 	public("GET /security-txt", s.secTxtPage)
+	public("GET /prs", s.prs)
+	public("GET /prs.csv", s.prsExport)
+	public("GET /prs/open", s.openPRs)
+	public("GET /pr/{id}", s.prDetail)
 	public("GET /events", s.events)
 	public("GET /snapshots", s.snapshots)
 	public("GET /snapshot/{id}", s.snapshotDetail)

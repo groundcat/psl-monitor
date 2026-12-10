@@ -172,7 +172,7 @@ Without Docker (development): run the submodule with any PHP ≥ 8.1 (curl, mbst
 
 ## UI
 
-Dashboard · Flagged · Private · ICANN · `security.txt` · Advanced search (TLD, parent suffix, entity, NS
+Dashboard · Flagged · Private · ICANN · PR (per-rule PR history, open-PR review grids) · `security.txt` · Advanced search (TLD, parent suffix, entity, NS
 substring, RDAP expiry/creation ranges, flags, DNS state, TXT status, parked, removed) · `_psl`
 TXT · Rules · Events · Snapshots · Workers (live progress, resolver and RDAP server health,
 manual runs) · Runs (logs, per-run events, **diff between any two runs**) · Schedule · Settings ·
@@ -182,10 +182,45 @@ Targets can be **acknowledged** (hidden from "unacknowledged" until a *new* flag
 annotated, re-checked on demand, or have their current NS **accepted as the new baseline**. All of
 these also work in bulk.
 
+### PR page (history of every rule)
+
+The **PR** page lists every PSL rule, one row per rule, with the change that added it: PR #, requestor,
+request date, merge date, merger and GitHub labels, plus the entity and submitter from the list's
+comment lines. It has the same filter / sort / pagination / CSV export as advanced search, and quick
+links (merged ≤ 30 d, newest requests, Bugzilla era, changed often, …).
+
+**How it is derived** (incremental; a sync with nothing new takes a few seconds):
+
+* A bare mirror of `publicsuffix/list` (`PSL_REPO_DIR`, default next to the database) is fetched on
+  every sync. A single `git log --first-parent -U0` pass over the list file (including its historical
+  names from the Mozilla tree) records each main-branch commit's net rule changes (added, removed,
+  moved). Later syncs only walk new commits; a force-push upstream triggers a rebuild. The full
+  history (about 1,850 list-changing commits since 2007) is processed in seconds.
+* Main-branch commits are PR squash or merge commits, so the PR number comes from the subject
+  (`… (#1234)` / `Merge pull request #1234`). Older entries reference Mozilla Bugzilla (`Bug NNN`).
+  A rule's **origin** is the commit that most recently added it (so a rule removed and re-added
+  shows the re-adding PR); "changes" counts every commit that touched it.
+* PR and issue metadata (title, author, dates, labels, merger, domains mentioned in title/body)
+  comes from GitHub: GraphQL with `GITHUB_TOKEN`, otherwise the REST issues API (no merger names,
+  60 requests/h). Only items updated since the last sync are fetched. The first sync reads all ~3,800
+  PRs and issues (about 40 requests).
+* **Open PRs**: each open PR's `refs/pull/N/head` is fetched (in one batch) and its list file is
+  diffed against the merge base with main, giving the rules it adds or removes with their
+  section, entity and submitter. Only PRs whose head moved are re-analysed.
+
+**Review context.** `/pr/<N>` shows, for every rule a PR requests, one grid of earlier PRs, issues and
+Bugzilla bugs: changes to a rule with the same name or the same registrable domain, PRs/issues
+mentioning either, and other open PRs requesting it (exact-name matches first). It also renders the
+grid as a **Markdown comment** to paste into the PR (`@` mentions defused, capped at GitHub's comment
+size). Nothing is posted to GitHub automatically. The **Open PRs** list links each open PR to its grids.
+
+The `PR history sync` job runs hourly (Schedule); admins can also run it, or a full rebuild, from
+the PR page or Workers. The Docker image includes `git`.
+
 ### Public vs. admin access
 
 Anyone can view the monitoring data without logging in, so it works as a public database:
-dashboard, target lists, target pages, advanced search, txt/csv exports, rules, `_psl` TXT, events,
+dashboard, target lists, target pages, advanced search, the PR page and open-PR grids, txt/csv exports, rules, `_psl` TXT, events,
 `security.txt`, snapshots, the run log, run diffs and help.
 
 You need an admin login for anything that writes data or is sensitive: acknowledging, notes,

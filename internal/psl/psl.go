@@ -84,6 +84,29 @@ func ToUnicode(s string) string {
 
 // Parse parses PSL file contents.
 func Parse(data []byte) (*List, error) {
+	l, err := parse(data)
+	if err != nil {
+		return nil, err
+	}
+	var nI, nP int
+	for _, r := range l.Rules {
+		if r.Section == SectionICANN {
+			nI++
+		} else {
+			nP++
+		}
+	}
+	if nI < 100 || nP < 100 {
+		return nil, fmt.Errorf("parsed PSL looks truncated (icann=%d private=%d)", nI, nP)
+	}
+	return l, nil
+}
+
+// ParseAny parses a PSL file without the completeness check, e.g. a
+// historical or pull-request version of the file.
+func ParseAny(data []byte) (*List, error) { return parse(data) }
+
+func parse(data []byte) (*List, error) {
 	sum := sha256.Sum256(data)
 	l := &List{SHA256: hex.EncodeToString(sum[:])}
 	sc := bufio.NewScanner(bytes.NewReader(data))
@@ -167,17 +190,6 @@ func Parse(data []byte) (*List, error) {
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err
-	}
-	var nI, nP int
-	for _, r := range l.Rules {
-		if r.Section == SectionICANN {
-			nI++
-		} else {
-			nP++
-		}
-	}
-	if nI < 100 || nP < 100 {
-		return nil, fmt.Errorf("parsed PSL looks truncated (icann=%d private=%d)", nI, nP)
 	}
 	l.icann = NewMatcher(l.Rules, SectionICANN)
 	return l, nil

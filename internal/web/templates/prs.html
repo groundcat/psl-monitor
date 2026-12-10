@@ -1,0 +1,92 @@
+{{define "content"}}
+{{$d := .Data}}{{$f := $d.Filter}}
+<h1>PR <span class="muted small">{{$d.Total}} rules</span></h1>
+<p class="muted small">One row per PSL rule, with the change that added it to the
+<a href="https://github.com/publicsuffix/list" rel="noopener noreferrer" target="_blank">publicsuffix/list</a> main branch (first-parent git history; older rules come from Mozilla Bugzilla).
+Requestor, request date, merger and labels come from GitHub. Mozilla-era commits show the git author instead.
+{{$d.Stats.RulesWithPR}}/{{$d.Stats.Rules}} active rules were added by a GitHub pull request · {{$d.Stats.Commits}} list-changing commits · {{$d.Stats.PRs}} PRs and {{$d.Stats.Issues}} issues cached ·
+{{if $d.HasRun}}last sync <a href="/run/{{$d.LastRun.ID}}">#{{$d.LastRun.ID}}</a> <span class="st st-{{$d.LastRun.Status}}">{{$d.LastRun.Status}}</span> {{ago $d.LastRun.StartedAt}}{{else}}never synced{{end}}.
+{{if $d.GHError}}<span class="st-missing">{{$d.GHError}}</span>{{end}}</p>
+
+<form class="filters" method="get" action="/prs">
+  <label>search <input type="search" name="q" value="{{$f.Q}}" placeholder="rule / entity / submitter / PR title; =exact, *.suffix" size="30"></label>
+  <label>section <select name="section"><option value="">all</option><option value="private" {{if eq $f.Section "private"}}selected{{end}}>private</option><option value="icann" {{if eq $f.Section "icann"}}selected{{end}}>icann</option></select></label>
+  <label>PR # <input type="text" name="pr" value="{{if $f.PR}}{{$f.PR}}{{end}}" size="6" placeholder="any PR that touched"></label>
+  <label>requestor <input type="text" name="requestor" value="{{$f.Requestor}}" size="12"></label>
+  <label>merger <input type="text" name="merger" value="{{$f.MergedBy}}" size="12"></label>
+  <label>label <select name="label"><option value="">any</option>{{range $d.Labels}}<option {{if eq $f.Label .}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label>origin <select name="origin"><option value="">any</option>
+    <option value="pr" {{if eq $f.Origin "pr"}}selected{{end}}>GitHub PR</option>
+    <option value="bug" {{if eq $f.Origin "bug"}}selected{{end}}>Mozilla Bugzilla</option>
+    <option value="none" {{if eq $f.Origin "none"}}selected{{end}}>other commit</option>
+    <option value="unknown" {{if eq $f.Origin "unknown"}}selected{{end}}>not in history yet</option></select></label>
+  <fieldset><legend>request date</legend>
+    <label>after <input type="date" name="req_after" value="{{$.Q.Get "req_after"}}"></label>
+    <label>before <input type="date" name="req_before" value="{{$.Q.Get "req_before"}}"></label>
+  </fieldset>
+  <fieldset><legend>merge date</legend>
+    <label>after <input type="date" name="merge_after" value="{{$.Q.Get "merge_after"}}"></label>
+    <label>before <input type="date" name="merge_before" value="{{$.Q.Get "merge_before"}}"></label>
+    <label>within days <input type="number" name="merged_within" value="{{$.Q.Get "merged_within"}}" min="1" style="width:6em"></label>
+  </fieldset>
+  <label>changed by ≥ <input type="number" name="touches" value="{{if $f.MinTouches}}{{$f.MinTouches}}{{end}}" min="1" style="width:4em"> commits</label>
+  <label>removed <select name="inactive"><option value="">active only</option><option value="1" {{if $f.Inactive}}selected{{end}}>include removed</option></select></label>
+  <label>per page <select name="per">{{range (split ",50,100,250,500,1000,")}}{{if .}}<option {{if eq (printf "%d" $d.PerPage) .}}selected{{end}}>{{.}}</option>{{end}}{{end}}</select></label>
+  <input type="hidden" name="sort" value="{{$f.Sort}}">{{if $f.Desc}}<input type="hidden" name="desc" value="1">{{end}}
+  <button class="primary" type="submit">apply</button>
+  <a class="btn" href="/prs">reset</a>
+</form>
+
+<div class="actions">
+  <span class="muted">export:</span> <a class="btn" href="/prs.csv?{{$d.Export}}">csv</a>
+  <span class="muted">| quick:</span>
+  <a href="/prs/open">open PRs</a>
+  <a href="/prs?section=private&merged_within=30">merged ≤30d</a>
+  <a href="/prs?section=private&merged_within=365">merged ≤1y</a>
+  <a href="/prs?origin=pr&section=private&sort=requested&desc=1">newest requests</a>
+  <a href="/prs?origin=bug">Bugzilla era</a>
+  <a href="/prs?touches=3&sort=touches&desc=1">changed often</a>
+  <a href="/prs?section=icann&origin=pr&merged_within=365">ICANN changes ≤1y</a>
+  {{if $.Admin}}
+  <form method="post" action="/runs/start" class="inline" style="margin-left:auto"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="kind" value="prhist"><input type="hidden" name="back" value="/prs"><button>sync now</button></form>
+  <form method="post" action="/runs/start" class="inline" data-confirm="Rebuild the whole history from git and re-read every PR and issue from GitHub?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="kind" value="prhist"><input type="hidden" name="scope" value="full"><input type="hidden" name="back" value="/prs"><button>full rebuild</button></form>
+  {{end}}
+</div>
+
+{{template "pager" (pg $d.Page $d.Pages $.Q)}}
+{{if $d.Items}}
+<table>
+  <tr>
+    <th><a href="{{sortq $.Q "section" false}}">section</a></th>
+    <th><a href="{{sortq $.Q "rule" false}}">domain (rule)</a></th>
+    <th><a href="{{sortq $.Q "pr" false}}">PR #</a></th>
+    <th><a href="{{sortq $.Q "requestor" false}}">requestor</a></th>
+    <th><a href="{{sortq $.Q "requested" false}}">request date</a></th>
+    <th><a href="{{sortq $.Q "merged" true}}">merge date</a></th>
+    <th><a href="{{sortq $.Q "merger" false}}">merger</a></th>
+    <th>GH label(s)</th>
+    <th><a href="{{sortq $.Q "touches" false}}">changes</a></th>
+  </tr>
+  {{range $d.Items}}
+  <tr>
+    <td>{{.Section}}</td>
+    <td class="wrap"><a href="/target/{{.TargetID}}">{{.Raw}}</a>{{if ne .Raw .UName}} <span class="muted">({{.UName}})</span>{{end}}{{if not .Active}} <span class="tag">removed</span>{{end}}
+      {{if .Entity}}<div class="muted small">{{.Entity}}{{if .Submitter}} · {{.Submitter}}{{end}}</div>{{end}}</td>
+    <td class="wrap">{{if .OriginPR}}<a href="/pr/{{.OriginPR}}">#{{.OriginPR}}</a> <a class="small" href="{{ghurl .OriginPR}}" rel="noopener noreferrer" target="_blank">↗</a>{{if .Title}}<div class="muted small">{{.Title}}</div>{{end}}
+      {{else if .OriginBug}}<a href="{{bugurl .OriginBug}}" rel="noopener noreferrer" target="_blank">bug {{.OriginBug}}</a><div class="muted small">{{.OriginSubject}}</div>
+      {{else if .OriginHash}}<a href="{{commiturl .OriginHash}}" rel="noopener noreferrer" target="_blank">{{short .OriginHash}}</a><div class="muted small">{{.OriginSubject}}</div>
+      {{else}}<span class="muted">—</span>{{end}}</td>
+    <td>{{if .Requestor}}<a href="/prs?requestor={{.Requestor}}">{{.Requestor}}</a>{{else if .OriginAuthor}}<span title="git commit author">{{.OriginAuthor}}</span>{{else}}—{{end}}</td>
+    <td class="nowrap">{{date .Requested}}</td>
+    <td class="nowrap">{{date .MergeDate}}</td>
+    <td>{{if .MergedBy}}<a href="/prs?merger={{.MergedBy}}">{{.MergedBy}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
+    <td class="small">{{range .Labels}}<a class="tag" href="/prs?label={{.}}">{{.}}</a> {{end}}</td>
+    <td class="num">{{if gt .Touches 1}}<a href="/prs?q=%3D{{.Raw}}&inactive=1" title="list-changing commits that touched this rule">{{.Touches}}</a>{{else}}{{.Touches}}{{end}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="muted">No rules{{if not $d.Stats.Commits}}: PR history has not been synced yet{{end}}.</p>
+{{end}}
+{{template "pager" (pg $d.Page $d.Pages $.Q)}}
+{{end}}

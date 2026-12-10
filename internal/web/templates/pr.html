@@ -1,0 +1,52 @@
+{{define "content"}}
+{{$d := .Data}}
+<h1>{{if and $d.HasItem (not $d.Item.IsPR)}}Issue{{else}}PR{{end}} #{{$d.Number}}{{if $d.HasItem}} — {{$d.Item.Title}}{{end}}
+  <a class="btn" href="{{ghurl $d.Number}}" rel="noopener noreferrer" target="_blank">GitHub ↗</a></h1>
+{{if $d.HasItem}}
+<table class="kv">
+  <tr><th>state</th><td><span class="st st-{{$d.Item.State}}">{{$d.Item.State}}</span></td></tr>
+  <tr><th>requestor</th><td><a href="/prs?requestor={{$d.Item.Author}}">{{$d.Item.Author}}</a></td></tr>
+  <tr><th>requested</th><td>{{datetime $d.Item.Created}}</td></tr>
+  {{if not (isZero $d.Item.Merged)}}<tr><th>merged</th><td>{{datetime $d.Item.Merged}}{{if $d.Item.MergedBy}} by <a href="/prs?merger={{$d.Item.MergedBy}}">{{$d.Item.MergedBy}}</a>{{end}}</td></tr>
+  {{else if not (isZero $d.Item.Closed)}}<tr><th>closed</th><td>{{datetime $d.Item.Closed}}</td></tr>{{end}}
+  <tr><th>labels</th><td>{{range $d.Item.Labels}}<a class="tag" href="/prs?label={{.}}">{{.}}</a> {{else}}—{{end}}</td></tr>
+  {{with $d.Open}}<tr><th>analysed head</th><td>{{if .Head}}<a href="{{commiturl .Head}}" rel="noopener noreferrer" target="_blank">{{short .Head}}</a> vs. merge base {{short .Base}}{{else}}—{{end}}{{if .Error}} <span class="st-error small">{{.Error}}</span>{{end}}</td></tr>{{end}}
+</table>
+{{end}}
+
+<h2>Requested domains ({{$d.Rules}})</h2>
+<p class="muted small">For each rule this {{if and $d.HasItem (not $d.Item.IsPR)}}issue{{else}}pull request{{end}} adds or removes: earlier pull requests, issues and Mozilla Bugzilla bugs that changed a rule for the same name or the same registrable domain, mention either in their title or description, or are other open PRs requesting it.
+Exact-name matches come first.</p>
+{{range $d.Grids}}
+<h3><code>{{.Rule.Rule}}</code> <span class="tag">{{.Rule.Change}}</span> <span class="muted small">{{.Rule.Section}}{{if and .Rule.Reg (ne .Rule.Reg .Rule.Name)}} · registrable domain <a href="/targets?q=%3D{{.Rule.Reg}}">{{.Rule.Reg}}</a>{{end}}{{if .Rule.Entity}} · {{.Rule.Entity}}{{end}}</span></h3>
+{{if .Matches}}
+<table class="compact">
+  <tr><th>#</th><th>title</th><th>type</th><th>state</th><th>author</th><th>date</th><th>relation</th></tr>
+  {{range .Matches}}
+  <tr>
+    <td class="nowrap">{{if .Number}}<a href="/pr/{{.Number}}">#{{.Number}}</a> <a class="small" href="{{ghurl .Number}}" rel="noopener noreferrer" target="_blank">↗</a>{{else if .Bug}}<a href="{{bugurl .Bug}}" rel="noopener noreferrer" target="_blank">bug {{.Bug}}</a>{{else}}—{{end}}</td>
+    <td class="wrap">{{.Title}}</td>
+    <td>{{if .Number}}{{if .IsPR}}PR{{else}}issue{{end}}{{else if .Bug}}Bugzilla{{else}}commit{{end}}</td>
+    <td><span class="st st-{{.State}}">{{.State}}</span></td>
+    <td>{{.Author}}</td>
+    <td class="nowrap">{{date .Date}}</td>
+    <td class="small wrap">{{if not .Exact}}<span class="muted">via registrable domain:</span> {{end}}{{join .Relation "; "}}</td>
+  </tr>
+  {{end}}
+</table>
+{{else}}<p class="muted">No earlier pull requests, issues or list changes found.</p>{{end}}
+{{if .History}}<details><summary class="small">git history of <code>{{.Rule.Rule}}</code> ({{len .History}})</summary>
+<table class="compact">
+  <tr><th>date</th><th>change</th><th>commit</th><th>PR / bug</th><th>subject</th><th>author</th></tr>
+  {{range .History}}<tr><td class="nowrap">{{date .TS}}</td><td>{{.Change}}</td><td><a href="{{commiturl .Hash}}" rel="noopener noreferrer" target="_blank">{{short .Hash}}</a></td>
+    <td>{{if .PR}}<a href="/pr/{{.PR}}">#{{.PR}}</a>{{else if .Bug}}<a href="{{bugurl .Bug}}" rel="noopener noreferrer" target="_blank">bug {{.Bug}}</a>{{end}}</td><td class="wrap small">{{.Subject}}</td><td class="small">{{or .Requestor .Author}}</td></tr>{{end}}
+</table></details>{{end}}
+{{if $d.Omitted}}<p class="muted">{{$d.Omitted}} more requested rule(s) are not expanded here. Search them on the <a href="/prs?pr={{$d.Number}}&inactive=1">PR page</a>.</p>{{end}}
+{{else}}
+<p class="muted">No rule changes found{{if $d.Open}} (the PR does not change <code>public_suffix_list.dat</code>, or it has not been analysed yet){{end}}.</p>
+{{end}}
+
+<h2>Review comment (Markdown)</h2>
+<p class="muted small">Copy into a comment on the pull request. Not posted automatically. <code>@</code> mentions are defused so nobody gets pinged.{{if $d.MDCut}} <span class="st-missing">Shortened to fit GitHub's 65,536-character comment limit.</span>{{end}}</p>
+<textarea readonly rows="14" style="width:100%;font-family:monospace">{{$d.Markdown}}</textarea>
+{{end}}

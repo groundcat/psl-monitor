@@ -24,6 +24,7 @@
   {{template "startrow" (dict_start $.CSRF "dns_icann" "" "NS check of every ICANN-section suffix (detects dropped / re-delegated suffixes)." (index $d.LastRuns "dns_icann"))}}
   {{template "startrow" (dict_start $.CSRF "txt" "" "Query _psl TXT for every private rule; flag non-exempt rules without one." (index $d.LastRuns "txt"))}}
   {{template "startrow" (dict_start $.CSRF "sectxt" "" "Fetch https://&lt;suffix&gt;/.well-known/security.txt for private rules added on/after 2026-12-06; flag missing, invalid or expired files." (index $d.LastRuns "sectxt"))}}
+  {{template "startrow" (dict_start $.CSRF "prhist" "" "Fetch the publicsuffix/list git repository and GitHub PRs/issues incrementally; analyse open PRs (PR page)." (index $d.LastRuns "prhist"))}}
   {{template "startrow" (dict_start $.CSRF "rdap" "private" "Full RDAP lookup of all private registrable domains (creation/expiry cache)." (index $d.LastRuns "rdap"))}}
   {{template "startrow" (dict_start $.CSRF "rdap" "icann" "Full RDAP lookup of all ICANN suffixes (TLDs via IANA; 2nd-level via registry)." (index $d.LastRuns "rdap"))}}
   {{template "startrow" (dict_start $.CSRF "rdap" "all" "Full RDAP lookup of both sections." (index $d.LastRuns "rdap"))}}

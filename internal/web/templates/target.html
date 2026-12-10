@@ -90,7 +90,7 @@
 </div>
 </div>
 
-<h2>PSL rules covered ({{len $d.Rules}})</h2>
+<h2>PSL rules covered ({{len $d.Rules}}) <a class="small" href="/prs?q={{$t.Name}}&inactive=1">PR history →</a></h2>
 <table class="compact">
   <tr><th>rule</th><th>kind</th><th>line</th><th>entity</th><th>submitter</th>{{if eq $t.Section "private"}}<th>_psl TXT</th><th>record / PR</th><th>checked</th><th>security.txt</th>{{end}}<th>active</th></tr>
   {{range $d.Rules}}

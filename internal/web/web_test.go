@@ -78,6 +78,17 @@ func setup(t *testing.T) (*httptest.Server, *http.Client, *store.Store) {
 		tx.Exec(`UPDATE rules SET txt_status='valid', txt_prs='123' WHERE target_id=?`, tg.ID)
 		return nil
 	})
+	// PR history fixtures: a GitHub PR that added the seeded target's rule, and an open PR
+	st.SaveGHItems(context.Background(), []store.GHItem{
+		{Number: 42, IsPR: true, Title: "Add adobeaemcloud.com", State: "merged", Author: "req-user", Created: time.Now().Add(-48 * time.Hour), Merged: time.Now().Add(-24 * time.Hour), MergedBy: "merger-user", Labels: []string{"✅ autopull"}, Updated: time.Now(), Mentions: []string{"adobeaemcloud.com"}},
+		{Number: 43, IsPR: true, Title: "Add x.adobeaemcloud.com <script>", State: "open", Author: "@someone", Created: time.Now(), Updated: time.Now()},
+	})
+	hw, _ := st.NewHistoryWriter(context.Background())
+	hw.Add(context.Background(), store.PSLCommit{Hash: "abcdef1234567890", TS: time.Now().Add(-24 * time.Hour), Author: "git-author", Subject: "Add adobeaemcloud.com (#42)", PR: 42},
+		[]store.RuleChangeRow{{Rule: "adobeaemcloud.com", Name: "adobeaemcloud.com", Change: "added"}})
+	hw.Close()
+	st.RefreshRuleOrigins(context.Background())
+	st.SaveOpenPR(context.Background(), 43, "fedcba", "abcdef", "", []store.PRRule{{Rule: "x.adobeaemcloud.com", Name: "x.adobeaemcloud.com", Reg: "adobeaemcloud.com", Section: "private", Change: "added"}})
 	st.Log(runID, "info", "hello")
 	st.Log(runID, "warn", "careful")
 	st.FinishRun(runID, "ok", "summary", 1)
@@ -120,6 +131,7 @@ func TestPagesRender(t *testing.T) {
 	pages := []string{"/", "/targets", "/targets?flagged=1&unacked=1", "/targets?section=private&sort=expires&desc=1", "/targets?section=icann",
 		"/search?q=edu&tld=pl&exp_within=90&created_within=365&ns=sedo&parked=1&inactive=1&minsev=2&per=50&page=2",
 		"/target/" + itoa64(tg.ID), "/rules", "/rules?section=private&kind=wildcard&txt=valid&active=all", "/rules?keep=1", "/txt", "/txt?txt=valid", "/txt?keep=0&txt=", "/security-txt", "/security-txt?secreq=0&sec=", "/security-txt?sec=missing", "/rules?secreq=1", "/targets?sectxt=failing",
+		"/prs", "/prs?q=adobe&section=private&origin=pr&label=%E2%9C%85+autopull&requestor=req&merger=merger&merged_within=30&touches=1&sort=requested&desc=1&per=50", "/prs?pr=42", "/prs?sort=pr", "/prs.csv", "/prs/open", "/pr/42", "/pr/43",
 		"/events", "/events?type=dns_state&days=7", "/snapshots", "/snapshot/1", "/runs", "/runs?kind=dns_private", "/run/1", "/run/2", "/run/2/diff", "/run/2/diff?against=1",
 		"/workers", "/workers.json", "/schedule", "/settings", "/users", "/account", "/help", "/targets.txt?flagged=1", "/targets.csv", "/report/preview", "/healthz"}
 	for _, p := range pages {
@@ -135,6 +147,21 @@ func TestPagesRender(t *testing.T) {
 		if strings.Contains(string(body), "ZgotmplZ") {
 			t.Errorf("%s: unsafe template value", p)
 		}
+	}
+	resp, _ = cl.Get(ts.URL + "/prs?q=%3Dadobeaemcloud.com")
+	pb, _ := io.ReadAll(resp.Body)
+	for _, want := range []string{"/pr/42", "req-user", "merger-user", "✅ autopull"} {
+		if !strings.Contains(string(pb), want) {
+			t.Errorf("/prs: missing %q", want)
+		}
+	}
+	resp, _ = cl.Get(ts.URL + "/pr/43")
+	pb, _ = io.ReadAll(resp.Body)
+	if !strings.Contains(string(pb), "x.adobeaemcloud.com") || !strings.Contains(string(pb), "#42") || strings.Contains(string(pb), "<script>") {
+		t.Errorf("/pr/43: grid missing or unescaped")
+	}
+	if resp, _ := cl.Get(ts.URL + "/pr/999999"); resp.StatusCode != 404 {
+		t.Errorf("/pr/999999: %d", resp.StatusCode)
 	}
 	// CSRF required
 	resp, _ = cl.PostForm(ts.URL+"/target/"+itoa64(tg.ID)+"/note", url.Values{"note": {"x"}})
@@ -167,7 +194,7 @@ func TestPagesRender(t *testing.T) {
 		t.Fatalf("create user: %s", r.Header.Get("Location"))
 	}
 	if r := post("/schedule", url.Values{"sched.dns_private.enabled": {"1"}, "sched.dns_private.interval": {"1d"}, "sched.dns_private.at": {"02:30"},
-		"sched.dns_icann.interval": {"1w"}, "sched.txt.interval": {"7d"}, "sched.sectxt.interval": {"7d"}, "sched.rdap_private.interval": {"30d"}, "sched.rdap_icann.interval": {"90d"}, "sched.report.interval": {"7d"}}); strings.Contains(r.Header.Get("Location"), "err=") {
+		"sched.dns_icann.interval": {"1w"}, "sched.txt.interval": {"7d"}, "sched.sectxt.interval": {"7d"}, "sched.prhist.interval": {"1h"}, "sched.rdap_private.interval": {"30d"}, "sched.rdap_icann.interval": {"90d"}, "sched.report.interval": {"7d"}}); strings.Contains(r.Header.Get("Location"), "err=") {
 		t.Fatalf("schedule: %s", r.Header.Get("Location"))
 	}
 	if st.GetSetting("sched.dns_icann.enabled", "") != "0" || st.GetSetting("sched.dns_private.at", "") != "02:30" {
@@ -194,7 +221,7 @@ func TestPagesRender(t *testing.T) {
 
 	// anonymous: read-only views are public, without admin data or controls
 	anon := &http.Client{CheckRedirect: cl.CheckRedirect}
-	publicPages := []string{"/", "/targets", "/targets?section=private", "/search?q=adobe", "/security-txt", "/target/" + itoa64(tg.ID), "/rules", "/txt",
+	publicPages := []string{"/", "/targets", "/targets?section=private", "/search?q=adobe", "/security-txt", "/prs", "/prs/open", "/pr/43", "/prs.csv", "/target/" + itoa64(tg.ID), "/rules", "/txt",
 		"/events", "/snapshots", "/runs", "/run/1", "/run/2/diff", "/workers.json", "/help", "/targets.csv", "/targets.txt"}
 	for _, p := range publicPages {
 		resp, err := anon.Get(ts.URL + p)

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"psl-monitor/internal/compliance"
 	"psl-monitor/internal/config"
 	"psl-monitor/internal/psl"
+	"psl-monitor/internal/pslhist"
 	"psl-monitor/internal/rdap"
 	"psl-monitor/internal/scheduler"
 	"psl-monitor/internal/settings"
@@ -107,6 +109,20 @@ func main() {
 		}()
 	}
 	applyWhois()
+	repoDir := env.PSLRepoDir
+	if repoDir == "" {
+		repoDir = filepath.Join(filepath.Dir(env.DBPath), "psl-repo.git")
+	}
+	if env.GitHubToken == "" {
+		log.Info("GITHUB_TOKEN not set: PR history uses the unauthenticated GitHub API (60 requests/h, no merger names)")
+	}
+	ck.PRHist = func(ctx context.Context, full bool, logf func(string, string, ...any), progress func(int, int)) error {
+		s := &pslhist.Syncer{St: st, Repo: &pslhist.Repo{Dir: repoDir, URL: env.PSLRepoURL},
+			GH: &pslhist.GitHub{Owner: "publicsuffix", Repo: "list", Token: env.GitHubToken}, Logf: logf, Progress: progress}
+		res, err := s.Run(ctx, full)
+		logf("info", "PR history: %d commits ingested, %d GitHub items updated, %d open PRs (%d re-analysed)", res.Commits, res.GHItems, res.OpenPRs, res.Analyzed)
+		return err
+	}
 	sch := scheduler.New(st, ck, env.SMTP, env.BaseURL, log)
 
 	refreshBootstrap := func(ctx context.Context) (int, error) {

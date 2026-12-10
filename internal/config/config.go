@@ -25,6 +25,11 @@ type Env struct {
 	// WHOIS fallback service (reg233/whois-domain-lookup sidecar).
 	WhoisURL      string
 	WhoisPassword string
+	// PR history: GitHub token (read-only; public_repo scope is enough) and
+	// the bare mirror of the PSL repository.
+	GitHubToken string
+	PSLRepoDir  string
+	PSLRepoURL  string
 }
 
 func get(k, def string) string {
@@ -61,6 +66,9 @@ func Load() Env {
 		LogLevel:      get("LOG_LEVEL", "info"),
 		WhoisURL:      get("WHOIS_FALLBACK_URL", ""),
 		WhoisPassword: get("WHOIS_FALLBACK_PASSWORD", ""),
+		GitHubToken:   get("GITHUB_TOKEN", ""),
+		PSLRepoDir:    get("PSL_REPO_DIR", ""),
+		PSLRepoURL:    get("PSL_REPO_URL", "https://github.com/publicsuffix/list.git"),
 		SMTP: mailer.Config{
 			Host:               get("SMTP_HOST", ""),
 			Port:               port,

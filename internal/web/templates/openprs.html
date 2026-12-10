@@ -1,0 +1,18 @@
+{{define "content"}}
+<h1>Open PRs <span class="muted small">{{len .Data}}</span></h1>
+<p class="muted small">Open pull requests on publicsuffix/list. Each PR's <code>public_suffix_list.dat</code> is compared with its merge base on main to find the rules it adds or removes; open a PR to see the history of those domains. <a href="/prs">← all rules</a></p>
+<table>
+  <tr><th>#</th><th>title</th><th>requestor</th><th>opened</th><th>labels</th><th class="num">rules</th><th>analysis</th></tr>
+  {{range .Data}}
+  <tr>
+    <td class="nowrap"><a href="/pr/{{.Number}}">#{{.Number}}</a> <a class="small" href="{{ghurl .Number}}" rel="noopener noreferrer" target="_blank">↗</a></td>
+    <td class="wrap">{{.Title}}</td>
+    <td><a href="/prs?requestor={{.Author}}">{{.Author}}</a></td>
+    <td class="nowrap">{{date .Created}} <span class="muted small">{{ago .Created}}</span></td>
+    <td class="small">{{range .Labels}}<span class="tag">{{.}}</span> {{end}}</td>
+    <td class="num">{{.Rules}}</td>
+    <td class="small">{{if .Error}}<span class="st-error">{{.Error}}</span>{{else if .Analyzed}}<a href="{{commiturl .Head}}" rel="noopener noreferrer" target="_blank">{{short .Head}}</a>{{else}}<span class="muted">pending</span>{{end}}</td>
+  </tr>
+  {{else}}<tr><td colspan="7" class="muted">No open pull requests cached. Run a PR history sync.</td></tr>{{end}}
+</table>
+{{end}}
