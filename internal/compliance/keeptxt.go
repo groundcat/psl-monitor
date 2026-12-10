@@ -6,15 +6,16 @@ import (
 	"sync"
 )
 
-// The PSL guidelines were amended on 2022-02-02 (publicsuffix/list wiki
-// commit 808fa54, Jothan Frakes) to require that _psl TXT records stay in
+// The PSL guidelines were amended on 2022-02-02 (commit 808fa54 of the
+// former publicsuffix/list wiki, Jothan Frakes; the guidelines moved to
+// docs/guidelines.md in the main repository in November 2026) to require that _psl TXT records stay in
 // place after validation, to announce that continued inclusion is desired;
 // missing records are to be used when removing stale entries. Rules already
 // on the list before that change were never told to keep their record.
 const (
 	KeepTXTGuidelineCommit = "808fa54"
 	KeepTXTGuidelineDate   = "2022-02-02"
-	KeepTXTGuidelineURL    = "https://github.com/publicsuffix/list/wiki/Guidelines"
+	KeepTXTGuidelineURL    = "https://github.com/publicsuffix/list/blob/main/docs/guidelines.md#rfc8553-dns-authentication"
 	// Pre808fa54ListCommit is the last public_suffix_list.dat commit before
 	// the guideline change (2022-02-01); its private rules form the exempt set.
 	Pre808fa54ListCommit = "b014d57fdbf4c58b8748dca493365a57270396cf"

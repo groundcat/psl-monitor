@@ -76,7 +76,8 @@ stored whenever the content changes.
   upstream `missingTXT` exemption list (embedded; can be refreshed from GitHub on the TXT page) are
   grandfathered.
 * **Keep-in-place indicator**: guideline revision
-  [808fa54](https://github.com/publicsuffix/list/wiki/Guidelines) (2022-02-02, Jothan Frakes) added
+  808fa54 of the former wiki (2022-02-02, Jothan Frakes; the text now lives in
+  [`docs/guidelines.md`](https://github.com/publicsuffix/list/blob/main/docs/guidelines.md#rfc8553-dns-authentication)) added
   *"LEAVE THESE _psl IN PLACE WITHIN YOUR ZONES POST-VALIDATION IN ORDER TO ANNOUNCE CONTINUED
   INCLUSION IS DESIRED"*, and missing records will be used to find stale entries for removal. Private
   rules added after that change are tagged **keep _psl**. Rules already on the list at PSL commit
