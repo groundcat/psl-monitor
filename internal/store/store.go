@@ -247,6 +247,7 @@ func (s *Store) migrate() error {
 		{"rules", "sec_checked_at", "INTEGER NOT NULL DEFAULT 0"},
 		{"targets", "sec_failing", "INTEGER NOT NULL DEFAULT 0"},
 	}
+	add = append(add, struct{ table, col, def string }{"gh_items", "merger_checked", "INTEGER NOT NULL DEFAULT 0"})
 	for _, c := range prRuleCols {
 		add = append(add, struct{ table, col, def string }{"rules", c.col, c.def})
 	}

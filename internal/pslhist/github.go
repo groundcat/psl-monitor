@@ -29,6 +29,9 @@ type Item struct {
 	Updated  time.Time
 	// Mentions are domain names found in the title and body.
 	Mentions []string
+	// MergerKnown: the source reports MergedBy (GraphQL). The REST issues
+	// list does not; use Mergers to look it up.
+	MergerKnown bool
 }
 
 // GitHub reads pull requests and issues of one repository.
@@ -148,7 +151,7 @@ func (g *GitHub) graphql(ctx context.Context, kind string, since time.Time, fn f
 				return nil
 			}
 			it := Item{Number: n.Number, IsPR: kind == "pullRequests", Title: n.Title, State: strings.ToLower(n.State),
-				Created: n.CreatedAt, Updated: n.UpdatedAt, Mentions: Mentions(n.Title + "\n" + n.Body)}
+				Created: n.CreatedAt, Updated: n.UpdatedAt, Mentions: Mentions(n.Title + "\n" + n.Body), MergerKnown: kind == "pullRequests"}
 			if n.ClosedAt != nil {
 				it.Closed = *n.ClosedAt
 			}
@@ -240,6 +243,87 @@ func (g *GitHub) rest(ctx context.Context, since time.Time, fn func(Item) bool) 
 		next = nextLink(hdr.Get("Link"))
 	}
 	return nil
+}
+
+// Mergers looks up who merged each pull request. With a token it batches
+// 100 PRs per GraphQL request; without one it uses the single-PR REST
+// endpoint and stops before the unauthenticated rate limit (60/h) runs out.
+// The result maps PR number to login ("" = not reported, e.g. deleted
+// account); PRs not looked up are absent.
+func (g *GitHub) Mergers(ctx context.Context, numbers []int) (map[int]string, error) {
+	out := map[int]string{}
+	if g.HasToken() {
+		for start := 0; start < len(numbers); start += 100 {
+			chunk := numbers[start:min(start+100, len(numbers))]
+			var q strings.Builder
+			q.WriteString("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {")
+			for _, n := range chunk {
+				fmt.Fprintf(&q, " p%d: pullRequest(number: %d) { mergedBy { login } }", n, n)
+			}
+			q.WriteString(" } }")
+			body, _ := json.Marshal(map[string]any{"query": q.String(), "variables": map[string]any{"owner": g.Owner, "name": g.Repo}})
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.api()+"/graphql", bytes.NewReader(body))
+			if err != nil {
+				return out, err
+			}
+			req.Header.Set("Authorization", "bearer "+g.Token)
+			req.Header.Set("Content-Type", "application/json")
+			var res struct {
+				Data struct {
+					Repository map[string]*struct {
+						MergedBy *struct {
+							Login string `json:"login"`
+						} `json:"mergedBy"`
+					} `json:"repository"`
+				} `json:"data"`
+				Errors []struct {
+					Message string `json:"message"`
+				} `json:"errors"`
+			}
+			if err := g.do(req, &res); err != nil {
+				return out, err
+			}
+			if len(res.Errors) > 0 && res.Data.Repository == nil {
+				return out, fmt.Errorf("github graphql: %s", res.Errors[0].Message)
+			}
+			for _, n := range chunk {
+				pr, ok := res.Data.Repository["p"+strconv.Itoa(n)]
+				if !ok || pr == nil {
+					continue
+				}
+				out[n] = ""
+				if pr.MergedBy != nil {
+					out[n] = pr.MergedBy.Login
+				}
+			}
+		}
+		return out, nil
+	}
+	for _, n := range numbers {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/repos/%s/%s/pulls/%d", g.api(), g.Owner, g.Repo, n), nil)
+		if err != nil {
+			return out, err
+		}
+		req.Header.Set("Accept", "application/vnd.github+json")
+		var pr struct {
+			MergedBy *struct {
+				Login string `json:"login"`
+			} `json:"merged_by"`
+		}
+		hdr, err := g.doHeader(req, &pr)
+		if err != nil {
+			return out, err
+		}
+		out[n] = ""
+		if pr.MergedBy != nil {
+			out[n] = pr.MergedBy.Login
+		}
+		// keep a few requests for the next sync's issue listing
+		if rem, err := strconv.Atoi(hdr.Get("X-RateLimit-Remaining")); err == nil && rem <= 10 {
+			break
+		}
+	}
+	return out, nil
 }
 
 var reNext = regexp.MustCompile(`<([^>]+)>;\s*rel="next"`)

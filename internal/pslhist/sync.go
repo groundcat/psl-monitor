@@ -35,8 +35,8 @@ func (s *Syncer) logf(level, format string, a ...any) {
 
 // Result summarises a sync.
 type Result struct {
-	Commits, GHItems, OpenPRs, Analyzed int
-	Rebuilt                             bool
+	Commits, GHItems, OpenPRs, Analyzed, Mergers int
+	Rebuilt                                      bool
 }
 
 // Run fetches the repository, ingests new commits, refreshes GitHub metadata
@@ -148,7 +148,8 @@ func (s *Syncer) github(ctx context.Context, full bool, res *Result) error {
 			mentions = append(mentions, psl.ToASCII(m))
 		}
 		batch = append(batch, store.GHItem{Number: it.Number, IsPR: it.IsPR, Title: it.Title, State: state, Author: it.Author,
-			Created: it.Created, Closed: it.Closed, Merged: it.Merged, MergedBy: it.MergedBy, Labels: it.Labels, Updated: it.Updated, Mentions: mentions})
+			Created: it.Created, Closed: it.Closed, Merged: it.Merged, MergedBy: it.MergedBy, Labels: it.Labels, Updated: it.Updated, Mentions: mentions,
+			MergerKnown: it.MergerKnown})
 		if len(batch) >= 500 {
 			if ferr = flush(); ferr != nil {
 				return false
@@ -169,7 +170,32 @@ func (s *Syncer) github(ctx context.Context, full bool, res *Result) error {
 		s.St.SetSetting(KeyGHSince, newest.UTC().Format(time.RFC3339))
 	}
 	s.logf("info", "GitHub: %d pull requests / issues updated", res.GHItems)
-	return nil
+	return s.backfillMergers(ctx, res)
+}
+
+// backfillMergers looks up mergers that the issue listing could not provide
+// (REST without a token, or items cached before a token was configured).
+// Without a token this proceeds a few dozen PRs per sync.
+func (s *Syncer) backfillMergers(ctx context.Context, res *Result) error {
+	limit := 50
+	if s.GH.HasToken() {
+		limit = 5000
+	}
+	pending := s.St.MergerPending(limit)
+	if len(pending) == 0 {
+		return nil
+	}
+	m, err := s.GH.Mergers(ctx, pending)
+	if serr := s.St.SetMergers(ctx, m); serr != nil {
+		return serr
+	}
+	res.Mergers = len(m)
+	left := s.St.PRHistStats().MergerPending
+	s.logf("info", "GitHub: looked up %d merger(s); %d merged PR(s) still pending", len(m), left)
+	if left > 0 && !s.GH.HasToken() {
+		s.logf("warn", "merger names are filled in gradually without GITHUB_TOKEN (60 GitHub requests/h); set it to fetch all at once")
+	}
+	return err
 }
 
 // openPRs diffs each open PR's list file against its merge base with main

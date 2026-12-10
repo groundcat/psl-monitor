@@ -201,8 +201,11 @@ links (merged ≤ 30 d, newest requests, Bugzilla era, changed often, …).
   A rule's **origin** is the commit that most recently added it (so a rule removed and re-added
   shows the re-adding PR); "changes" counts every commit that touched it.
 * PR and issue metadata (title, author, dates, labels, merger, domains mentioned in title/body)
-  comes from GitHub: GraphQL with `GITHUB_TOKEN`, otherwise the REST issues API (no merger names,
-  60 requests/h). Only items updated since the last sync are fetched. The first sync reads all ~3,800
+  comes from GitHub: GraphQL with `GITHUB_TOKEN`, otherwise the REST API (60 requests/h). Only items
+  updated since the last sync are fetched. The REST issues list does not report who merged a PR, so
+  mergers are looked up separately: 100 per GraphQL request with a token, otherwise one request per
+  PR, about 50 per sync (the newest PRs that added a current rule go first, and the page shows
+  "pending" until then). Set `GITHUB_TOKEN` to fill them all in on the next sync. The first sync reads all ~3,800
   PRs and issues (about 40 requests).
 * **Open PRs**: each open PR's `refs/pull/N/head` is fetched (in one batch) and its list file is
   diffed against the merge base with main, giving the rules it adds or removes with their

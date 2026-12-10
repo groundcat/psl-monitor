@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -111,7 +112,14 @@ func TestSyncEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var pullsCalls atomic.Int32
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/o/r/pulls/10" {
+			pullsCalls.Add(1)
+			w.Header().Set("X-RateLimit-Remaining", "50")
+			json.NewEncoder(w).Encode(map[string]any{"number": 10, "merged_by": map[string]string{"login": "simon-friedberger"}})
+			return
+		}
 		if r.URL.Path != "/repos/o/r/issues" {
 			http.NotFound(w, r)
 			return
@@ -142,7 +150,8 @@ func TestSyncEndToEnd(t *testing.T) {
 		t.Fatal(total, err)
 	}
 	r := rows[0]
-	if r.OriginPR != 10 || r.Requestor != "alice" || r.Merged.IsZero() || r.Labels[0] != "✅ autopull" || r.Entity != "Foo" {
+	if r.OriginPR != 10 || r.Requestor != "alice" || r.Merged.IsZero() || r.Labels[0] != "✅ autopull" || r.Entity != "Foo" ||
+		r.MergedBy != "simon-friedberger" || !r.MergerChecked {
 		t.Fatalf("%+v", r)
 	}
 	if rows, _, _ := st.SearchPRRows(store.PRFilter{Q: "=co.example"}); rows[0].OriginBug != 123456 || rows[0].OriginPR != 0 {
@@ -168,5 +177,16 @@ func TestSyncEndToEnd(t *testing.T) {
 	res, err = s.Run(ctx, false)
 	if err != nil || res.Commits != 0 || res.Analyzed != 0 {
 		t.Fatalf("incremental: %+v %v", res, err)
+	}
+	// the merger is looked up once; re-listing the PR without a merger
+	// (REST issues API) must not erase it
+	if pullsCalls.Load() != 1 {
+		t.Fatalf("merger looked up %d times", pullsCalls.Load())
+	}
+	if rows, _, _ := st.SearchPRRows(store.PRFilter{Q: "=foo.example"}); rows[0].MergedBy != "simon-friedberger" {
+		t.Fatalf("merger lost: %+v", rows[0])
+	}
+	if _, n, _ := st.SearchPRRows(store.PRFilter{MergedBy: "simon"}); n != 1 {
+		t.Fatalf("merger filter: %d", n)
 	}
 }

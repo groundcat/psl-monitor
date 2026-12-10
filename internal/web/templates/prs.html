@@ -6,7 +6,8 @@
 Requestor, request date, merger and labels come from GitHub. Mozilla-era commits show the git author instead.
 {{$d.Stats.RulesWithPR}}/{{$d.Stats.Rules}} active rules were added by a GitHub pull request · {{$d.Stats.Commits}} list-changing commits · {{$d.Stats.PRs}} PRs and {{$d.Stats.Issues}} issues cached ·
 {{if $d.HasRun}}last sync <a href="/run/{{$d.LastRun.ID}}">#{{$d.LastRun.ID}}</a> <span class="st st-{{$d.LastRun.Status}}">{{$d.LastRun.Status}}</span> {{ago $d.LastRun.StartedAt}}{{else}}never synced{{end}}.
-{{if $d.GHError}}<span class="st-missing">{{$d.GHError}}</span>{{end}}</p>
+{{if $d.GHError}}<span class="st-missing">{{$d.GHError}}</span>{{end}}
+{{if $d.Stats.MergerPending}}<span class="st-missing">Merger names pending for {{$d.Stats.MergerPending}} merged PRs{{if $.Admin}}: without <code>GITHUB_TOKEN</code> they are fetched about 50 per sync; set the token to fetch all at once{{else}}; filled in on upcoming syncs{{end}}.</span>{{end}}</p>
 
 <form class="filters" method="get" action="/prs">
   <label>search <input type="search" name="q" value="{{$f.Q}}" placeholder="rule / entity / submitter / PR title; =exact, *.suffix" size="30"></label>
@@ -79,7 +80,7 @@ Requestor, request date, merger and labels come from GitHub. Mozilla-era commits
     <td>{{if .Requestor}}<a href="/prs?requestor={{.Requestor}}">{{.Requestor}}</a>{{else if .OriginAuthor}}<span title="git commit author">{{.OriginAuthor}}</span>{{else}}—{{end}}</td>
     <td class="nowrap">{{date .Requested}}</td>
     <td class="nowrap">{{date .MergeDate}}</td>
-    <td>{{if .MergedBy}}<a href="/prs?merger={{.MergedBy}}">{{.MergedBy}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
+    <td>{{if .MergedBy}}<a href="/prs?merger={{.MergedBy}}">{{.MergedBy}}</a>{{else if and .HasGH (not (isZero .Merged)) (not .MergerChecked)}}<span class="muted small" title="not looked up yet">pending</span>{{else if and .HasGH (not (isZero .Merged))}}<span class="muted small" title="GitHub reports no merger (e.g. deleted account)">unknown</span>{{else if .OriginPR}}<span class="muted small" title="not merged on GitHub (e.g. applied via another PR or committed directly)">—</span>{{else}}<span class="muted">—</span>{{end}}</td>
     <td class="small">{{range .Labels}}<a class="tag" href="/prs?label={{.}}">{{.}}</a> {{end}}</td>
     <td class="num">{{if gt .Touches 1}}<a href="/prs?q=%3D{{.Raw}}&inactive=1" title="list-changing commits that touched this rule">{{.Touches}}</a>{{else}}{{.Touches}}{{end}}</td>
   </tr>

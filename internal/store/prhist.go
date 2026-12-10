@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS gh_items (
 	merged INTEGER NOT NULL DEFAULT 0,
 	merged_by TEXT NOT NULL DEFAULT '',
 	labels TEXT NOT NULL DEFAULT '',
-	updated INTEGER NOT NULL DEFAULT 0
+	updated INTEGER NOT NULL DEFAULT 0,
+	merger_checked INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_gh_items_state ON gh_items(is_pr, state);
 CREATE TABLE IF NOT EXISTS gh_mentions (
@@ -204,14 +205,20 @@ type GHItem struct {
 	Labels   []string
 	Updated  time.Time
 	Mentions []string // ASCII domain names
+	// MergerKnown: MergedBy came from a source that reports the merger
+	// (GraphQL or the single-PR REST endpoint), even if it is empty
+	// (deleted account). The issues list API does not report it.
+	MergerKnown bool
 }
 
 // SaveGHItems upserts items and replaces their mentions.
 func (s *Store) SaveGHItems(ctx context.Context, items []GHItem) error {
 	return s.Tx(ctx, func(tx *sql.Tx) error {
-		up, err := tx.Prepare(`INSERT INTO gh_items(number,is_pr,title,state,author,created,closed,merged,merged_by,labels,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+		up, err := tx.Prepare(`INSERT INTO gh_items(number,is_pr,title,state,author,created,closed,merged,merged_by,labels,updated,merger_checked) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(number) DO UPDATE SET is_pr=excluded.is_pr, title=excluded.title, state=excluded.state, author=excluded.author, created=excluded.created,
-			closed=excluded.closed, merged=excluded.merged, merged_by=CASE WHEN excluded.merged_by<>'' THEN excluded.merged_by ELSE gh_items.merged_by END,
+			closed=excluded.closed, merged=excluded.merged,
+			merged_by=CASE WHEN excluded.merger_checked=1 THEN excluded.merged_by ELSE gh_items.merged_by END,
+			merger_checked=MAX(gh_items.merger_checked, excluded.merger_checked),
 			labels=excluded.labels, updated=excluded.updated`)
 		if err != nil {
 			return err
@@ -232,7 +239,7 @@ func (s *Store) SaveGHItems(ctx context.Context, items []GHItem) error {
 			if len(it.Labels) > 0 {
 				labels = "," + strings.Join(it.Labels, ",") + ","
 			}
-			if _, err := up.Exec(it.Number, b2i(it.IsPR), it.Title, it.State, it.Author, Unix(it.Created), Unix(it.Closed), Unix(it.Merged), it.MergedBy, labels, Unix(it.Updated)); err != nil {
+			if _, err := up.Exec(it.Number, b2i(it.IsPR), it.Title, it.State, it.Author, Unix(it.Created), Unix(it.Closed), Unix(it.Merged), it.MergedBy, labels, Unix(it.Updated), b2i(it.MergerKnown)); err != nil {
 				return err
 			}
 			if _, err := delM.Exec(it.Number); err != nil {
@@ -242,6 +249,37 @@ func (s *Store) SaveGHItems(ctx context.Context, items []GHItem) error {
 				if _, err := insM.Exec(d, it.Number); err != nil {
 					return err
 				}
+			}
+		}
+		return nil
+	})
+}
+
+// MergerPending returns merged PRs whose merger has not been looked up yet,
+// PRs that originated active rules first, newest first.
+func (s *Store) MergerPending(limit int) []int {
+	rows, err := s.R.Query(`SELECT g.number FROM gh_items g WHERE g.is_pr=1 AND g.merged>0 AND g.merger_checked=0
+		ORDER BY EXISTS(SELECT 1 FROM rules r WHERE r.origin_pr=g.number AND r.active=1) DESC, g.number DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []int
+	for rows.Next() {
+		var n int
+		if rows.Scan(&n) == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// SetMergers records looked-up mergers ("" = none reported, e.g. deleted account).
+func (s *Store) SetMergers(ctx context.Context, m map[int]string) error {
+	return s.Tx(ctx, func(tx *sql.Tx) error {
+		for n, by := range m {
+			if _, err := tx.Exec(`UPDATE gh_items SET merged_by=?, merger_checked=1 WHERE number=?`, by, n); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -343,6 +381,9 @@ type PRRow struct {
 	Merged    time.Time
 	MergedBy  string
 	Labels    []string
+	// MergerChecked: the merger was looked up (empty MergedBy then means
+	// GitHub reports none, e.g. a deleted account).
+	MergerChecked bool
 }
 
 // MergeDate is the GitHub merge time, or the commit time on main.
@@ -399,7 +440,7 @@ func PRFilterFromQuery(get func(string) string) PRFilter {
 
 const prRowCols = `r.id, r.section, r.raw, r.uname, r.entity, r.submitter, r.line, r.target_id, COALESCE(t.name,''), r.active, r.first_seen,
 	r.origin_hash, r.origin_ts, r.origin_pr, r.origin_bug, r.origin_author, r.origin_subject, r.touches,
-	g.number IS NOT NULL, COALESCE(g.title,''), COALESCE(g.state,''), COALESCE(g.author,''), COALESCE(g.created,0), COALESCE(g.merged,0), COALESCE(g.merged_by,''), COALESCE(g.labels,'')`
+	g.number IS NOT NULL, COALESCE(g.title,''), COALESCE(g.state,''), COALESCE(g.author,''), COALESCE(g.created,0), COALESCE(g.merged,0), COALESCE(g.merged_by,''), COALESCE(g.labels,''), COALESCE(g.merger_checked,0)`
 
 const prFrom = ` FROM rules r LEFT JOIN targets t ON t.id=r.target_id LEFT JOIN gh_items g ON g.number=r.origin_pr AND r.origin_pr>0 `
 
@@ -506,15 +547,15 @@ func (s *Store) SearchPRRows(f PRFilter) ([]PRRow, int, error) {
 	var out []PRRow
 	for rows.Next() {
 		var r PRRow
-		var active, hasGH int
+		var active, hasGH, mchk int
 		var fs, ots, req, mer int64
 		var labels string
 		if err := rows.Scan(&r.RuleID, &r.Section, &r.Raw, &r.UName, &r.Entity, &r.Submitter, &r.Line, &r.TargetID, &r.TargetName, &active, &fs,
 			&r.OriginHash, &ots, &r.OriginPR, &r.OriginBug, &r.OriginAuthor, &r.OriginSubject, &r.Touches,
-			&hasGH, &r.Title, &r.State, &r.Requestor, &req, &mer, &r.MergedBy, &labels); err != nil {
+			&hasGH, &r.Title, &r.State, &r.Requestor, &req, &mer, &r.MergedBy, &labels, &mchk); err != nil {
 			return nil, 0, err
 		}
-		r.Active, r.HasGH = active == 1, hasGH == 1
+		r.Active, r.HasGH, r.MergerChecked = active == 1, hasGH == 1, mchk == 1
 		r.FirstSeen, r.OriginTS, r.Requested, r.Merged = FromUnix(fs), FromUnix(ots), FromUnix(req), FromUnix(mer)
 		r.Labels = splitLabels(labels)
 		out = append(out, r)
@@ -794,6 +835,7 @@ func (s *Store) ListOpenPRs() []OpenPR {
 // PRHistStats summarises the cached history.
 type PRHistStats struct {
 	Commits, Changes, PRs, Issues, Open, Mentions, RulesWithPR, Rules int
+	MergerPending                                                     int // merged PRs whose merger is not known yet
 }
 
 func (s *Store) PRHistStats() PRHistStats {
@@ -802,6 +844,7 @@ func (s *Store) PRHistStats() PRHistStats {
 	s.R.QueryRow(`SELECT COUNT(*) FROM rule_changes`).Scan(&st.Changes)
 	s.R.QueryRow(`SELECT COALESCE(SUM(is_pr=1),0), COALESCE(SUM(is_pr=0),0), COALESCE(SUM(is_pr=1 AND state='open'),0) FROM gh_items`).Scan(&st.PRs, &st.Issues, &st.Open)
 	s.R.QueryRow(`SELECT COUNT(*) FROM gh_mentions`).Scan(&st.Mentions)
+	s.R.QueryRow(`SELECT COUNT(*) FROM gh_items WHERE is_pr=1 AND merged>0 AND merger_checked=0`).Scan(&st.MergerPending)
 	s.R.QueryRow(`SELECT COALESCE(SUM(origin_pr>0),0), COUNT(*) FROM rules WHERE active=1`).Scan(&st.RulesWithPR, &st.Rules)
 	return st
 }
