@@ -33,3 +33,18 @@ func TestEvaluate(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestKeepTXTExempt(t *testing.T) {
+	// on the list long before 2022-02-02
+	for _, r := range []string{"github.io", "blogspot.com", "*.0emm.com", "GitHub.io"} {
+		if !KeepTXTExempt(r) {
+			t.Errorf("%s should be 808fa54-exempt", r)
+		}
+	}
+	// never on the pre-808fa54 list
+	for _, r := range []string{"myaddr-new.dev", "example.invalid", ""} {
+		if KeepTXTExempt(r) {
+			t.Errorf("%q should not be exempt", r)
+		}
+	}
+}

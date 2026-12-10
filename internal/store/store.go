@@ -11,6 +11,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"psl-monitor/internal/compliance"
 )
 
 // Store wraps separate read and write pools over one SQLite file.
@@ -129,6 +131,7 @@ CREATE TABLE IF NOT EXISTS rules (
 	first_seen INTEGER NOT NULL,
 	removed_at INTEGER NOT NULL DEFAULT 0,
 	exempt INTEGER NOT NULL DEFAULT 0,
+	keep_txt INTEGER NOT NULL DEFAULT 0,
 	txt_status TEXT NOT NULL DEFAULT '',
 	txt_records TEXT NOT NULL DEFAULT '',
 	txt_prs TEXT NOT NULL DEFAULT '',
@@ -223,6 +226,7 @@ func Open(path string) (*Store, error) {
 func (s *Store) migrate() error {
 	add := []struct{ table, col, def string }{
 		{"targets", "rdap_source", "TEXT NOT NULL DEFAULT ''"},
+		{"rules", "keep_txt", "INTEGER NOT NULL DEFAULT 0"},
 	}
 	for _, a := range add {
 		var n int
@@ -236,9 +240,50 @@ func (s *Store) migrate() error {
 		}
 	}
 	// rows cached before the WHOIS fallback existed came from RDAP
-	_, err := s.W.Exec(`UPDATE targets SET rdap_source='rdap' WHERE rdap_source='' AND rdap_result IN ('found','not_found')`)
-	return err
+	if _, err := s.W.Exec(`UPDATE targets SET rdap_source='rdap' WHERE rdap_source='' AND rdap_result IN ('found','not_found')`); err != nil {
+		return err
+	}
+	return s.refreshKeepTXT()
 }
+
+// refreshKeepTXT recomputes rules.keep_txt: private rules added after the
+// 808fa54 guideline change must keep their _psl TXT record in place.
+func (s *Store) refreshKeepTXT() error {
+	return s.Tx(context.Background(), func(tx *sql.Tx) error {
+		rows, err := tx.Query(`SELECT id, raw, keep_txt FROM rules WHERE section='private'`)
+		if err != nil {
+			return err
+		}
+		type upd struct {
+			id   int64
+			keep int
+		}
+		var ups []upd
+		for rows.Next() {
+			var id int64
+			var raw string
+			var cur int
+			if err := rows.Scan(&id, &raw, &cur); err != nil {
+				rows.Close()
+				return err
+			}
+			if k := b2i(KeepTXT(raw)); k != cur {
+				ups = append(ups, upd{id, k})
+			}
+		}
+		rows.Close()
+		for _, u := range ups {
+			if _, err := tx.Exec(`UPDATE rules SET keep_txt=? WHERE id=?`, u.keep, u.id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// KeepTXT reports whether a private rule is required to keep its _psl TXT
+// record as a signal that continued inclusion is desired.
+func KeepTXT(raw string) bool { return !compliance.KeepTXTExempt(raw) }
 
 // Close closes both pools.
 func (s *Store) Close() error {

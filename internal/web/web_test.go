@@ -119,7 +119,7 @@ func TestPagesRender(t *testing.T) {
 	tg, _ := st.GetTargetByName("private", "adobeaemcloud.com")
 	pages := []string{"/", "/targets", "/targets?flagged=1&unacked=1", "/targets?section=private&sort=expires&desc=1", "/targets?section=icann",
 		"/search?q=edu&tld=pl&exp_within=90&created_within=365&ns=sedo&parked=1&inactive=1&minsev=2&per=50&page=2",
-		"/target/" + itoa64(tg.ID), "/rules", "/rules?section=private&kind=wildcard&txt=valid&active=all", "/txt", "/txt?txt=valid",
+		"/target/" + itoa64(tg.ID), "/rules", "/rules?section=private&kind=wildcard&txt=valid&active=all", "/rules?keep=1", "/txt", "/txt?txt=valid", "/txt?keep=0&txt=",
 		"/events", "/events?type=dns_state&days=7", "/snapshots", "/snapshot/1", "/runs", "/runs?kind=dns_private", "/run/1", "/run/2", "/run/2/diff", "/run/2/diff?against=1",
 		"/workers", "/workers.json", "/schedule", "/settings", "/users", "/account", "/help", "/targets.txt?flagged=1", "/targets.csv", "/report/preview", "/healthz"}
 	for _, p := range pages {

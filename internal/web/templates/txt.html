@@ -8,6 +8,8 @@ Rules in the upstream <code>missingTXT</code> exemption list ({{$d.Exceptions}} 
   <tr>{{range (split ",missing,valid,present,exempt,unknown,unchecked,")}}{{if .}}<th>{{.}}</th>{{end}}{{end}}</tr>
   <tr>{{range (split ",missing,valid,present,exempt,unknown,unchecked,")}}{{if .}}<td class="num"><a href="/txt?txt={{.}}">{{index $d.Counts .}}</a></td>{{end}}{{end}}</tr>
 </table>
+<p><b>Keep-in-place requirement</b> (<a href="https://github.com/publicsuffix/list/wiki/Guidelines" rel="noopener noreferrer" target="_blank">guidelines</a>, revision 808fa54, 2022-02-02): <i>"LEAVE THESE _psl IN PLACE WITHIN YOUR ZONES POST-VALIDATION IN ORDER TO ANNOUNCE CONTINUED INCLUSION IS DESIRED."</i> Missing records will be used to identify stale entries for removal.
+<br><a href="/txt?keep=1&txt=">{{index $d.Keep "required"}}</a> rules added after this change must keep their record (<a href="/txt?keep=1&txt=missing">{{index $d.Keep "required_missing"}}</a> currently missing it); <a href="/txt?keep=0&txt=">{{index $d.Keep "exempt"}}</a> rules predate it and are marked <span class="tag">808fa54-exempt</span>.</p>
 <p class="small"><b>missing</b> = non-compliant (no record, not exempt) · <b>valid</b> = record with PR link · <b>present</b> = record without PR link · <b>exempt</b> = no record, grandfathered · <b>unknown</b> = lookup failed (timeouts/servfail)</p>
 
 <div class="actions">
@@ -21,6 +23,7 @@ Rules in the upstream <code>missingTXT</code> exemption list ({{$d.Exceptions}} 
 <form class="filters" method="get" action="/txt">
   <label>search <input type="search" name="q" value="{{$f.Q}}" size="30"></label>
   <label>status <select name="txt"><option value="" {{if eq $f.TXT ""}}selected{{end}}>any</option>{{range $d.TXTOpts}}<option {{if eq $f.TXT .}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label>keep _psl <select name="keep"><option value="">any</option><option value="1" {{if eq $f.Keep "1"}}selected{{end}}>required (added after 808fa54)</option><option value="0" {{if eq $f.Keep "0"}}selected{{end}}>808fa54-exempt</option></select></label>
   <input type="hidden" name="section" value="private">
   <label>sort <select name="sort">{{range (split ",entity,name,line,txt,first_seen,")}}{{if .}}<option {{if eq $f.Sort .}}selected{{end}}>{{.}}</option>{{end}}{{end}}</select></label>
   <button class="primary">apply</button>
@@ -38,7 +41,7 @@ Rules in the upstream <code>missingTXT</code> exemption list ({{$d.Exceptions}} 
     <td class="wrap">{{.Raw}}</td><td>{{.Kind}}</td>
     <td class="wrap"><a href="/target/{{.TargetID}}">{{.TargetName}}</a></td>
     <td class="small">{{.Entity}}</td><td class="small wrap">{{.Submitter}}</td>
-    <td><span class="st st-{{.TXTStatus}} {{if eq .TXTStatus "missing"}}txt{{end}}">{{or .TXTStatus "unchecked"}}</span>{{if .Exempt}} <span class="tag">exempt</span>{{end}}</td>
+    <td><span class="st st-{{.TXTStatus}} {{if eq .TXTStatus "missing"}}txt{{end}}">{{or .TXTStatus "unchecked"}}</span>{{if .Exempt}} <span class="tag">exempt</span>{{end}}{{template "keeptag" .}}</td>
     <td class="small wrap">{{if .TXTPRs}}{{range (split .TXTPRs)}}<a href="https://github.com/publicsuffix/list/pull/{{.}}" rel="noopener noreferrer" target="_blank">#{{.}}</a> {{end}}{{else}}{{.TXTRecords}}{{end}}</td>
     <td class="nowrap small">{{ago .TXTCheckedAt}}</td>
   </tr>

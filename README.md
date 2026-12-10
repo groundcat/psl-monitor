@@ -75,6 +75,14 @@ stored whenever the content changes.
 * **`_psl` TXT**: `_psl.<rule>` (wildcards: the name below `*.`) must contain a PR link. Rules in the
   upstream `missingTXT` exemption list (embedded; can be refreshed from GitHub on the TXT page) are
   grandfathered.
+* **Keep-in-place indicator**: guideline revision
+  [808fa54](https://github.com/publicsuffix/list/wiki/Guidelines) (2022-02-02, Jothan Frakes) added
+  *"LEAVE THESE _psl IN PLACE WITHIN YOUR ZONES POST-VALIDATION IN ORDER TO ANNOUNCE CONTINUED
+  INCLUSION IS DESIRED"*, and missing records will be used to find stale entries for removal. Private
+  rules added after that change are tagged **keep _psl**. Rules already on the list at PSL commit
+  `b014d57` (2022-02-01) are tagged **808fa54-exempt**. You can filter on this on the Rules and
+  `_psl` TXT pages. The exempt set is embedded in `internal/compliance/pre808fa54.txt`; regenerate it
+  with `go run scripts/gen-pre808fa54.go`.
 
 ### Severity & confidence
 

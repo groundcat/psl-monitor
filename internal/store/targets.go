@@ -180,6 +180,7 @@ type Rule struct {
 	FirstSeen    time.Time
 	RemovedAt    time.Time
 	Exempt       bool
+	KeepTXT      bool // private rule added after guideline 808fa54: must keep _psl TXT in place
 	TXTStatus    string
 	TXTRecords   string
 	TXTPRs       string
@@ -187,14 +188,14 @@ type Rule struct {
 	TargetName   string
 }
 
-const ruleCols = `r.id,r.section,r.raw,r.name,r.uname,r.kind,r.entity,r.submitter,r.line,r.target_id,r.active,r.first_seen,r.removed_at,r.exempt,r.txt_status,r.txt_records,r.txt_prs,r.txt_checked_at,COALESCE(t.name,'')`
+const ruleCols = `r.id,r.section,r.raw,r.name,r.uname,r.kind,r.entity,r.submitter,r.line,r.target_id,r.active,r.first_seen,r.removed_at,r.exempt,r.keep_txt,r.txt_status,r.txt_records,r.txt_prs,r.txt_checked_at,COALESCE(t.name,'')`
 
 func scanRule(sc interface{ Scan(...any) error }) (Rule, error) {
 	var r Rule
-	var active, exempt int
+	var active, exempt, keep int
 	var fs, ra, tc int64
-	err := sc.Scan(&r.ID, &r.Section, &r.Raw, &r.Name, &r.UName, &r.Kind, &r.Entity, &r.Submitter, &r.Line, &r.TargetID, &active, &fs, &ra, &exempt, &r.TXTStatus, &r.TXTRecords, &r.TXTPRs, &tc, &r.TargetName)
-	r.Active, r.Exempt = active == 1, exempt == 1
+	err := sc.Scan(&r.ID, &r.Section, &r.Raw, &r.Name, &r.UName, &r.Kind, &r.Entity, &r.Submitter, &r.Line, &r.TargetID, &active, &fs, &ra, &exempt, &keep, &r.TXTStatus, &r.TXTRecords, &r.TXTPRs, &tc, &r.TargetName)
+	r.Active, r.Exempt, r.KeepTXT = active == 1, exempt == 1, keep == 1
 	r.FirstSeen, r.RemovedAt, r.TXTCheckedAt = FromUnix(fs), FromUnix(ra), FromUnix(tc)
 	return r, err
 }
@@ -235,6 +236,7 @@ func (s *Store) ActivePrivateRules() ([]Rule, error) {
 type RuleFilter struct {
 	Q, Section, Kind, TXT, Entity string
 	Active                        string // "1","0",""
+	Keep                          string // "1": must keep _psl TXT, "0": exempt (pre-808fa54), "": any
 	Sort                          string
 	Limit, Offset                 int
 }
@@ -262,6 +264,12 @@ func (s *Store) ListRules(f RuleFilter) ([]Rule, int) {
 	}
 	if f.Entity != "" {
 		where, args = append(where, "r.entity=?"), append(args, f.Entity)
+	}
+	switch f.Keep {
+	case "1":
+		where = append(where, "r.section='private' AND r.keep_txt=1")
+	case "0":
+		where = append(where, "r.section='private' AND r.keep_txt=0")
 	}
 	switch f.Active {
 	case "1", "":
@@ -499,8 +507,8 @@ func (s *Store) SyncList(ctx context.Context, l *psl.List, exempt map[string]boo
 				ruleTarget[ri] = ids[t.Section+"|"+t.Name]
 			}
 		}
-		insR, err := tx.Prepare(`INSERT INTO rules(section,raw,name,uname,kind,entity,submitter,line,target_id,active,first_seen,exempt) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)
-			ON CONFLICT(section,raw) DO UPDATE SET name=excluded.name, uname=excluded.uname, kind=excluded.kind, entity=excluded.entity, submitter=excluded.submitter, line=excluded.line, target_id=excluded.target_id, active=1, removed_at=0, exempt=excluded.exempt`)
+		insR, err := tx.Prepare(`INSERT INTO rules(section,raw,name,uname,kind,entity,submitter,line,target_id,active,first_seen,exempt,keep_txt) VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?)
+			ON CONFLICT(section,raw) DO UPDATE SET name=excluded.name, uname=excluded.uname, kind=excluded.kind, entity=excluded.entity, submitter=excluded.submitter, line=excluded.line, target_id=excluded.target_id, active=1, removed_at=0, exempt=excluded.exempt, keep_txt=excluded.keep_txt`)
 		if err != nil {
 			return err
 		}
@@ -513,7 +521,8 @@ func (s *Store) SyncList(ctx context.Context, l *psl.List, exempt map[string]boo
 				res.AddedRules = append(res.AddedRules, r.Section+" "+r.Raw)
 			}
 			ex := r.Section == psl.SectionPrivate && exempt[r.Name]
-			if _, err := insR.Exec(r.Section, r.Raw, r.Name, r.UName, r.Kind, r.Entity, r.Submitter, r.Line, ruleTarget[i], now, b2i(ex)); err != nil {
+			keep := r.Section == psl.SectionPrivate && KeepTXT(r.Raw)
+			if _, err := insR.Exec(r.Section, r.Raw, r.Name, r.UName, r.Kind, r.Entity, r.Submitter, r.Line, ruleTarget[i], now, b2i(ex), b2i(keep)); err != nil {
 				return err
 			}
 		}

@@ -302,7 +302,7 @@ type rulesData struct {
 
 func (s *Server) rulesList(r *http.Request, def store.RuleFilter) rulesData {
 	q := r.URL.Query()
-	f := store.RuleFilter{Q: strings.TrimSpace(q.Get("q")), Section: q.Get("section"), Kind: q.Get("kind"), TXT: q.Get("txt"), Entity: q.Get("entity"), Active: q.Get("active"), Sort: q.Get("sort")}
+	f := store.RuleFilter{Q: strings.TrimSpace(q.Get("q")), Section: q.Get("section"), Kind: q.Get("kind"), TXT: q.Get("txt"), Entity: q.Get("entity"), Active: q.Get("active"), Keep: q.Get("keep"), Sort: q.Get("sort")}
 	if f.Section == "" && def.Section != "" && q.Get("section") == "" && !q.Has("section") {
 		f.Section = def.Section
 	}
@@ -328,6 +328,7 @@ func (s *Server) rules(w http.ResponseWriter, r *http.Request) {
 type txtData struct {
 	rulesData
 	Counts     map[string]int
+	Keep       map[string]int // keep requirement: required / exempt / required_missing
 	Exceptions int
 	LastRun    store.Run
 	HasRun     bool
@@ -345,6 +346,10 @@ func (s *Server) txtPage(w http.ResponseWriter, r *http.Request) {
 		}
 		rows.Close()
 	}
+	var req, ex, reqMissing int
+	s.St.R.QueryRow(`SELECT COALESCE(SUM(keep_txt=1),0), COALESCE(SUM(keep_txt=0),0), COALESCE(SUM(keep_txt=1 AND txt_status='missing'),0) FROM rules WHERE active=1 AND section='private'`).
+		Scan(&req, &ex, &reqMissing)
+	d.Keep = map[string]int{"required": req, "exempt": ex, "required_missing": reqMissing}
 	d.Exceptions = len(s.Ck.Exceptions().MissingTXT)
 	d.LastRun, d.HasRun = s.St.LastRun(checker.KindTXT)
 	s.render(w, r, "txt", page{Title: "_psl TXT compliance", Nav: "txt", Data: d})

@@ -71,6 +71,29 @@ func TestSyncAndSearch(t *testing.T) {
 	st.R.QueryRow(`SELECT exempt FROM rules WHERE raw='akamai.net'`).Scan(&ex)
 	// (exempt map was not passed on the last sync -> 0)
 	_ = ex
+	// keep-in-place indicator (guideline 808fa54): rules present before
+	// 2022-02-02 are exempt, later additions must keep _psl TXT
+	keep := func(raw string) int {
+		var k int
+		if err := st.R.QueryRow(`SELECT keep_txt FROM rules WHERE raw=?`, raw).Scan(&k); err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		return k
+	}
+	if keep("github.io") != 0 || keep("myaddr-new.dev") != 1 {
+		t.Fatalf("keep_txt: github.io=%d myaddr-new.dev=%d", keep("github.io"), keep("myaddr-new.dev"))
+	}
+	if rs, n := st.ListRules(RuleFilter{Keep: "1", Q: "myaddr-new.dev"}); n != 1 || !rs[0].KeepTXT {
+		t.Fatalf("keep filter: %d %+v", n, rs)
+	}
+	// migration backfills existing rows
+	st.W.Exec(`UPDATE rules SET keep_txt=0`)
+	if err := st.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	if keep("myaddr-new.dev") != 1 || keep("github.io") != 0 {
+		t.Fatal("migration did not backfill keep_txt")
+	}
 
 	// dedup check: all rules of bar-style private suffixes map to one target
 	tg, err := st.GetTargetByName("private", "adobeaemcloud.com")
