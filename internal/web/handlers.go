@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -48,8 +49,14 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		Jobs:      s.Sch.States(),
 	}
 	d.Top, _, _ = s.St.SearchTargets(store.TargetFilter{MinSev: analyze.SevHigh, Unacked: true, Limit: 25})
-	d.Events, _ = s.St.ListEvents(store.EventFilter{Limit: 15})
+	d.Events, _ = s.St.ListEvents(eventScope(r, store.EventFilter{Limit: 15}))
 	d.LastRuns, _ = s.St.ListRuns("", 8, 0)
+	if user(r) == nil {
+		redactRuns(d.LastRuns)
+		for _, t := range d.Top {
+			redactTarget(t)
+		}
+	}
 	s.render(w, r, "dashboard", page{Title: "Dashboard", Nav: "dash", Data: d})
 }
 
@@ -73,6 +80,7 @@ type targetsData struct {
 func (s *Server) targetFilter(r *http.Request) (store.TargetFilter, int, int) {
 	q := r.URL.Query()
 	f := store.FilterFromQuery(q.Get)
+	f.NoNote = user(r) == nil
 	per := atoi(q.Get("per"), 100)
 	if per < 10 || per > 1000 {
 		per = 100
@@ -91,6 +99,11 @@ func (s *Server) listTargets(w http.ResponseWriter, r *http.Request, tmpl, nav, 
 	if err != nil {
 		s.render(w, r, tmpl, page{Title: title, Nav: nav, Error: err.Error(), Data: targetsData{}})
 		return
+	}
+	if user(r) == nil {
+		for _, t := range items {
+			redactTarget(t)
+		}
 	}
 	pages := (total + per - 1) / per
 	q := r.URL.Query()
@@ -129,6 +142,11 @@ func (s *Server) targetsExport(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
+	}
+	if user(r) == nil {
+		for _, t := range items {
+			redactTarget(t)
+		}
 	}
 	stamp := time.Now().UTC().Format("20060102-1504")
 	if strings.HasSuffix(r.URL.Path, ".csv") {
@@ -171,8 +189,11 @@ func (s *Server) targetDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if user(r) == nil {
+		redactTarget(t)
+	}
 	d := targetDetailData{T: t, Rules: s.St.RulesForTarget(t.ID), History: s.St.TargetHistory(t.ID, 60)}
-	d.Events, _ = s.St.ListEvents(store.EventFilter{TargetID: t.ID, Limit: 100})
+	d.Events, _ = s.St.ListEvents(eventScope(r, store.EventFilter{TargetID: t.ID, Limit: 100}))
 	d.Unacked = t.Severity >= analyze.SevLow && (t.AckedAt.IsZero() || t.AckedAt.Before(t.FlaggedSince))
 	s.render(w, r, "target", page{Title: t.Name, Nav: t.Section, Data: d})
 }
@@ -362,8 +383,33 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	if d := atoi(q.Get("days"), 0); d > 0 {
 		f.Since = time.Now().Add(-time.Duration(d) * 24 * time.Hour)
 	}
-	items, total := s.St.ListEvents(f)
-	s.render(w, r, "events", page{Title: "Events", Nav: "events", Data: eventsData{Items: items, Total: total, Page: pg, Pages: (total + 199) / 200, Types: s.St.EventTypes(), Filter: f}})
+	items, total := s.St.ListEvents(eventScope(r, f))
+	types := s.St.EventTypes()
+	if user(r) == nil {
+		types = slices.DeleteFunc(types, func(t string) bool { return slices.Contains(adminEventTypes, t) })
+	}
+	s.render(w, r, "events", page{Title: "Events", Nav: "events", Data: eventsData{Items: items, Total: total, Page: pg, Pages: (total + 199) / 200, Types: types, Filter: f}})
+}
+
+// adminEventTypes record admin actions (who acknowledged what, with notes);
+// they are not shown to anonymous visitors.
+var adminEventTypes = []string{"acked", "ns_accepted"}
+
+func eventScope(r *http.Request, f store.EventFilter) store.EventFilter {
+	if user(r) == nil {
+		f.ExcludeTypes = append(f.ExcludeTypes, adminEventTypes...)
+	}
+	return f
+}
+
+// redactTarget strips admin-only fields before a target is shown publicly.
+// Lookup errors are generalised because they can reveal internal service
+// addresses (e.g. the WHOIS fallback sidecar).
+func redactTarget(t *store.Target) {
+	t.Note, t.AckedBy = "", ""
+	if t.RDAPError != "" {
+		t.RDAPError = "lookup failed"
+	}
 }
 
 func (s *Server) snapshots(w http.ResponseWriter, r *http.Request) {
@@ -401,7 +447,17 @@ func (s *Server) runs(w http.ResponseWriter, r *http.Request) {
 		pg = 1
 	}
 	items, total := s.St.ListRuns(q.Get("kind"), 100, (pg-1)*100)
+	if user(r) == nil {
+		redactRuns(items)
+	}
 	s.render(w, r, "runs", page{Title: "Run log", Nav: "runs", Data: runsData{Items: items, Total: total, Page: pg, Pages: (total + 99) / 100, Kind: q.Get("kind"), Kinds: allKinds}})
+}
+
+// redactRuns hides which admin started a run from anonymous visitors.
+func redactRuns(rs []store.Run) {
+	for i := range rs {
+		rs[i].TriggeredBy = ""
+	}
 }
 
 type runDetailData struct {
@@ -420,7 +476,13 @@ func (s *Server) runDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	d := runDetailData{Run: run, Logs: s.St.RunLogs(run.ID, 2000)}
+	d := runDetailData{Run: run}
+	if user(r) != nil {
+		// logs can contain internal hostnames / error details and admin names
+		d.Logs = s.St.RunLogs(run.ID, 2000)
+	} else {
+		d.Run.TriggeredBy = ""
+	}
 	for _, p := range s.Ck.Running() {
 		if p.RunID == run.ID {
 			p := p

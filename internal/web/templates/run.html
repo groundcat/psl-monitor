@@ -7,7 +7,7 @@
   <tr><th>PSL snapshot</th><td>{{if $r.SnapshotID}}<a href="/snapshot/{{$r.SnapshotID}}">#{{$r.SnapshotID}}</a>{{else}}—{{end}}</td></tr>
   {{if $d.Live}}
   <tr data-live-runs="1" data-run="{{$r.ID}}"><th>progress</th><td><progress max="{{$d.Live.Total}}" value="{{$d.Live.Done}}"></progress> <span data-f="count">{{$d.Live.Done}}/{{$d.Live.Total}}</span> · errors <span data-f="errors">{{$d.Live.Errors}}</span> · <span data-f="phase">{{$d.Live.Phase}}</span> · <span data-f="elapsed"></span>
-    <form method="post" action="/run/{{$r.ID}}/cancel" class="inline" data-confirm="Cancel this run?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">cancel</button></form></td></tr>
+    {{if $.Admin}}<form method="post" action="/run/{{$r.ID}}/cancel" class="inline" data-confirm="Cancel this run?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">cancel</button></form>{{end}}</td></tr>
   {{else}}
   <tr><th>processed</th><td>{{$r.Done}}/{{$r.Total}}, {{$r.Errors}} errors</td></tr>
   {{end}}
@@ -20,7 +20,9 @@
 {{template "eventtable" $d.Events}}
 {{if gt $d.EvTotal (len $d.Events)}}<p class="muted">showing first {{len $d.Events}}</p>{{end}}
 
+{{if $.Admin}}
 <h2>Log</h2>
 <pre class="log">{{range $d.Logs}}<span class="{{.Level}}">{{datetime .TS}} {{.Level}} {{.Msg}}</span>
 {{else}}(no log lines){{end}}</pre>
+{{end}}
 {{end}}

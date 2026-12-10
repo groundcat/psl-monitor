@@ -185,12 +185,54 @@ func TestPagesRender(t *testing.T) {
 	if r := post("/account", url.Values{"email": {"bad email"}}); !strings.Contains(r.Header.Get("Location"), "err=") {
 		t.Fatal("bad email accepted")
 	}
+	if r := post("/target/"+itoa64(tg.ID)+"/note", url.Values{"note": {"secret-admin-note"}}); strings.Contains(r.Header.Get("Location"), "err=") {
+		t.Fatalf("note: %s", r.Header.Get("Location"))
+	}
 	if r := post("/logout", url.Values{}); r.StatusCode != 303 {
 		t.Fatal("logout")
 	}
-	resp, _ = cl.Get(ts.URL + "/")
-	if resp.StatusCode != 303 || !strings.Contains(resp.Header.Get("Location"), "/login") {
-		t.Fatal("should be logged out")
+
+	// anonymous: read-only views are public, without admin data or controls
+	anon := &http.Client{CheckRedirect: cl.CheckRedirect}
+	publicPages := []string{"/", "/targets", "/targets?section=private", "/search?q=adobe", "/target/" + itoa64(tg.ID), "/rules", "/txt",
+		"/events", "/snapshots", "/runs", "/run/1", "/run/2/diff", "/workers.json", "/help", "/targets.csv", "/targets.txt"}
+	for _, p := range publicPages {
+		resp, err := anon.Get(ts.URL + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Errorf("anon %s: HTTP %d %s", p, resp.StatusCode, resp.Header.Get("Location"))
+		}
+		for _, leak := range []string{`name="csrf"`, "secret-admin-note", ">admin<", "/workers\"", "/settings\"", "/users\"", "careful"} {
+			if strings.Contains(string(body), leak) {
+				t.Errorf("anon %s: page contains %q", p, leak)
+			}
+		}
+	}
+	// notes must not be searchable anonymously
+	resp, _ = anon.Get(ts.URL + "/targets?q=secret-admin-note")
+	body, _ = io.ReadAll(resp.Body)
+	if strings.Contains(string(body), "adobeaemcloud.com") {
+		t.Error("anonymous search matched an admin note")
+	}
+	for _, p := range []string{"/workers", "/schedule", "/settings", "/users", "/account", "/report/preview"} {
+		resp, _ := anon.Get(ts.URL + p)
+		if resp.StatusCode != 303 || !strings.Contains(resp.Header.Get("Location"), "/login") {
+			t.Errorf("anon GET %s should redirect to login, got %d", p, resp.StatusCode)
+		}
+	}
+	for _, p := range []string{"/target/" + itoa64(tg.ID) + "/ack", "/target/" + itoa64(tg.ID) + "/note", "/target/" + itoa64(tg.ID) + "/recheck",
+		"/targets/bulk", "/runs/start", "/run/1/cancel", "/schedule", "/settings", "/users", "/report/send", "/txt/refresh-exceptions"} {
+		resp, _ := anon.PostForm(ts.URL+p, url.Values{"csrf": {csrf}, "note": {"x"}, "kind": {"sync"}})
+		if resp.StatusCode != 303 || !strings.Contains(resp.Header.Get("Location"), "/login") {
+			t.Errorf("anon POST %s should redirect to login, got %d", p, resp.StatusCode)
+		}
+	}
+	if tg3, _ := st.GetTargetByName("private", "adobeaemcloud.com"); tg3.Note != "secret-admin-note" {
+		t.Fatalf("anonymous write changed note: %q", tg3.Note)
 	}
 }
 

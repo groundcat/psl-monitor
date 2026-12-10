@@ -1,4 +1,4 @@
-// Package web is the admin UI.
+// Package web is the UI: public read-only views plus the admin area.
 package web
 
 import (
@@ -161,32 +161,38 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /setup", s.setupPage)
 	mux.HandleFunc("POST /setup", s.setupPost)
 
+	// Read-only views are public; a valid session (if any) is still attached so
+	// logged-in admins see their controls. Everything that writes, starts work,
+	// or exposes configuration / accounts stays behind requireAuth.
+	public := func(p string, h http.HandlerFunc) { mux.Handle(p, s.optionalAuth(h)) }
+	public("GET /{$}", s.dashboard)
+	public("GET /targets", s.targets)
+	public("GET /targets.txt", s.targetsExport)
+	public("GET /targets.csv", s.targetsExport)
+	public("GET /target/{id}", s.targetDetail)
+	public("GET /search", s.search)
+	public("GET /rules", s.rules)
+	public("GET /txt", s.txtPage)
+	public("GET /events", s.events)
+	public("GET /snapshots", s.snapshots)
+	public("GET /snapshot/{id}", s.snapshotDetail)
+	public("GET /runs", s.runs)
+	public("GET /run/{id}", s.runDetail)
+	public("GET /run/{id}/diff", s.runDiff)
+	public("GET /workers.json", s.workersJSON)
+	public("GET /help", s.help)
+
 	auth := func(p string, h http.HandlerFunc) { mux.Handle(p, s.requireAuth(h)) }
 	auth("POST /logout", s.logout)
-	auth("GET /{$}", s.dashboard)
-	auth("GET /targets", s.targets)
-	auth("GET /targets.txt", s.targetsExport)
-	auth("GET /targets.csv", s.targetsExport)
-	auth("GET /target/{id}", s.targetDetail)
 	auth("POST /target/{id}/ack", s.targetAck)
 	auth("POST /target/{id}/unack", s.targetUnack)
 	auth("POST /target/{id}/note", s.targetNote)
 	auth("POST /target/{id}/recheck", s.targetRecheck)
 	auth("POST /targets/bulk", s.targetsBulk)
-	auth("GET /search", s.search)
-	auth("GET /rules", s.rules)
-	auth("GET /txt", s.txtPage)
 	auth("POST /txt/refresh-exceptions", s.txtRefreshExceptions)
-	auth("GET /events", s.events)
-	auth("GET /snapshots", s.snapshots)
-	auth("GET /snapshot/{id}", s.snapshotDetail)
-	auth("GET /runs", s.runs)
-	auth("GET /run/{id}", s.runDetail)
-	auth("GET /run/{id}/diff", s.runDiff)
 	auth("POST /run/{id}/cancel", s.runCancel)
 	auth("POST /runs/start", s.runStart)
 	auth("GET /workers", s.workers)
-	auth("GET /workers.json", s.workersJSON)
 	auth("GET /schedule", s.schedule)
 	auth("POST /schedule", s.schedulePost)
 	auth("GET /settings", s.settingsPage)
@@ -202,7 +208,6 @@ func (s *Server) Handler() (http.Handler, error) {
 	auth("POST /account/password", s.accountPassword)
 	auth("POST /report/send", s.reportSend)
 	auth("GET /report/preview", s.reportPreview)
-	auth("GET /help", s.help)
 	return s.secHeaders(s.recoverer(mux)), nil
 }
 
@@ -238,19 +243,33 @@ func (s *Server) recoverer(h http.Handler) http.Handler {
 
 const cookieName = "pslmon_session"
 
+// session returns the logged-in user for the request, or nil.
+func (s *Server) session(r *http.Request) (*store.User, string) {
+	c, err := r.Cookie(cookieName)
+	if err != nil {
+		return nil, ""
+	}
+	u, csrf, err := s.St.Session(c.Value)
+	if err != nil {
+		return nil, ""
+	}
+	return u, csrf
+}
+
+func withSession(r *http.Request, u *store.User, csrf string) *http.Request {
+	ctx := context.WithValue(r.Context(), keyUser, u)
+	ctx = context.WithValue(ctx, keyCSRF, csrf)
+	return r.WithContext(ctx)
+}
+
 func (s *Server) requireAuth(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.St.CountUsers() == 0 {
 			http.Redirect(w, r, "/setup", http.StatusSeeOther)
 			return
 		}
-		c, err := r.Cookie(cookieName)
-		if err != nil {
-			s.toLogin(w, r)
-			return
-		}
-		u, csrf, err := s.St.Session(c.Value)
-		if err != nil {
+		u, csrf := s.session(r)
+		if u == nil {
 			s.toLogin(w, r)
 			return
 		}
@@ -261,9 +280,22 @@ func (s *Server) requireAuth(h http.HandlerFunc) http.Handler {
 				return
 			}
 		}
-		ctx := context.WithValue(r.Context(), keyUser, u)
-		ctx = context.WithValue(ctx, keyCSRF, csrf)
-		h(w, r.WithContext(ctx))
+		h(w, withSession(r, u, csrf))
+	})
+}
+
+// optionalAuth serves read-only pages to everyone, attaching the session
+// when there is one. Only use it for GET handlers that do not modify state.
+func (s *Server) optionalAuth(h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.St.CountUsers() == 0 {
+			http.Redirect(w, r, "/setup", http.StatusSeeOther)
+			return
+		}
+		if u, csrf := s.session(r); u != nil {
+			r = withSession(r, u, csrf)
+		}
+		h(w, r)
 	})
 }
 
@@ -285,6 +317,7 @@ type page struct {
 	Title   string
 	Nav     string
 	User    *store.User
+	Admin   bool // logged in: show write controls and internal details
 	CSRF    string
 	Flash   string
 	Error   string
@@ -301,8 +334,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p p
 		return
 	}
 	p.User = user(r)
+	p.Admin = p.User != nil
 	p.CSRF, _ = r.Context().Value(keyCSRF).(string)
-	if p.User != nil {
+	if p.Nav != "setup" {
 		p.Running = s.Ck.Running()
 		p.Snap, _ = s.St.LatestSnapshot()
 	}
@@ -382,7 +416,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return
 	}
-	s.render(w, r, "login", page{Title: "Login"})
+	s.render(w, r, "login", page{Title: "Login", Nav: "login"})
 }
 
 func (s *Server) setCookie(w http.ResponseWriter, tok string, maxAge int) {
@@ -392,14 +426,14 @@ func (s *Server) setCookie(w http.ResponseWriter, tok string, maxAge int) {
 func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 	ip := s.clientIP(r)
 	if s.throttled(ip) {
-		s.render(w, r, "login", page{Title: "Login", Error: "Too many failed attempts. Try again in 15 minutes."})
+		s.render(w, r, "login", page{Title: "Login", Nav: "login", Error: "Too many failed attempts. Try again in 15 minutes."})
 		return
 	}
 	u, err := s.St.Authenticate(strings.TrimSpace(r.FormValue("username")), r.FormValue("password"))
 	if err != nil {
 		s.noteFail(ip)
 		s.Log.Warn("login failed", "ip", ip, "user", r.FormValue("username"))
-		s.render(w, r, "login", page{Title: "Login", Error: err.Error()})
+		s.render(w, r, "login", page{Title: "Login", Nav: "login", Error: err.Error()})
 		return
 	}
 	tok, _, err := s.St.CreateSession(u.ID, 7*24*time.Hour)
@@ -424,7 +458,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		s.St.DeleteSession(c.Value)
 	}
 	s.setCookie(w, "", -1)
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
@@ -432,7 +466,7 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	s.render(w, r, "setup", page{Title: "Initial setup"})
+	s.render(w, r, "setup", page{Title: "Initial setup", Nav: "setup"})
 }
 
 func (s *Server) setupPost(w http.ResponseWriter, r *http.Request) {
@@ -441,12 +475,12 @@ func (s *Server) setupPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.FormValue("password") != r.FormValue("password2") {
-		s.render(w, r, "setup", page{Title: "Initial setup", Error: "passwords do not match"})
+		s.render(w, r, "setup", page{Title: "Initial setup", Nav: "setup", Error: "passwords do not match"})
 		return
 	}
 	id, err := s.St.CreateUser(strings.TrimSpace(r.FormValue("username")), r.FormValue("password"), r.FormValue("email"))
 	if err != nil {
-		s.render(w, r, "setup", page{Title: "Initial setup", Error: err.Error()})
+		s.render(w, r, "setup", page{Title: "Initial setup", Nav: "setup", Error: err.Error()})
 		return
 	}
 	tok, _, _ := s.St.CreateSession(id, 7*24*time.Hour)

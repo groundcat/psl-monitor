@@ -3,8 +3,10 @@
 <h1>{{template "sevtag" $t.Severity}} {{$t.Name}}{{if ne $t.Name $t.UName}} <span class="muted">({{$t.UName}})</span>{{end}} <span class="muted small">{{$t.Section}}</span></h1>
 
 <div class="actions">
+  {{if $.Admin}}
   <form method="post" action="/target/{{$t.ID}}/recheck" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>re-check DNS</button></form>
   <form method="post" action="/target/{{$t.ID}}/recheck" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="full" value="1"><button>re-check DNS + RDAP + TXT</button></form>
+  {{end}}
   <a class="btn" href="https://rdap.org/domain/{{$t.Name}}" rel="noopener noreferrer" target="_blank">rdap.org ↗</a>
   <a class="btn" href="https://github.com/publicsuffix/list/blob/main/public_suffix_list.dat" rel="noopener noreferrer" target="_blank">PSL source ↗</a>
   <a class="btn" href="/events?q={{$t.Name}}">events</a>
@@ -19,11 +21,12 @@
   {{end}}
 </table>
 <p class="small muted">Flagged since {{datetime $t.FlaggedSince}}.
-{{if not (isZero $t.AckedAt)}} Acknowledged by <b>{{$t.AckedBy}}</b> at {{datetime $t.AckedAt}}{{if $t.AckedAt.Before $t.FlaggedSince}} — <span class="st-missing">new flags since acknowledgement</span>{{end}}.{{end}}</p>
+{{if not (isZero $t.AckedAt)}} Acknowledged{{if $t.AckedBy}} by <b>{{$t.AckedBy}}</b>{{end}} at {{datetime $t.AckedAt}}{{if $t.AckedAt.Before $t.FlaggedSince}} — <span class="st-missing">new flags since acknowledgement</span>{{end}}.{{end}}</p>
 {{else}}
 <p class="st-ok">No findings.</p>
 {{end}}
 
+{{if $.Admin}}
 <div class="grid">
   <div class="box">
     <h3>Acknowledge</h3>
@@ -42,6 +45,7 @@
     <button>save note</button>
   </form>
 </div>
+{{end}}
 
 <div class="grid">
 <div>

@@ -159,6 +159,18 @@ Targets can be **acknowledged** (hidden from "unacknowledged" until a *new* flag
 annotated, re-checked on demand, or have their current NS **accepted as the new baseline**. All of
 these also work in bulk.
 
+### Public vs. admin access
+
+Anyone can view the monitoring data without logging in, so it works as a public database:
+dashboard, target lists, target pages, advanced search, txt/csv exports, rules, `_psl` TXT, events,
+snapshots, the run log, run diffs and help.
+
+You need an admin login for anything that writes data or is sensitive: acknowledging, notes,
+accepting NS, re-checks, bulk actions, starting or cancelling runs, refreshing exemptions, Workers,
+Schedule, Settings, reports, Users and Account. Anonymous visitors also don't see admin notes
+(including in search), who acknowledged a target or started a run, acknowledgement events, run logs,
+or raw lookup error messages, which can reveal internal service addresses.
+
 ## Configuration
 
 * `.env`: process settings and **all credentials** (SMTP, initial admin). See `.env.example`.

@@ -10,6 +10,7 @@
   <tr><th>RDAP</th><td>Anomalies are auto-confirmed via RDAP (IANA bootstrap; TLDs via rdap.iana.org). Creation and expiry dates are cached on every lookup; errors never overwrite cached data. A changed creation date means re-registration. Not all ccTLDs offer RDAP. For those, and whenever RDAP fails or omits the expiry date, the <b>WHOIS / web-WHOIS fallback</b> (reg233/whois-domain-lookup) is used. RDAP 404 is authoritative and is not re-checked via WHOIS. The source of each record (RDAP / WHOIS / RDAP+WHOIS) is shown on the target page.</td></tr>
   <tr><th>_psl TXT</th><td>Private rules must have <code>_psl.&lt;rule&gt;</code> TXT pointing at the PR. Rules listed in upstream <code>missingTXT</code> are exempt.</td></tr>
   <tr><th>Stale ICANN expiry</th><td>An ICANN suffix whose registry record still exists more than a year after its expiry date is treated as a registry-reserved object: the date is not meaningful and is not flagged as <code>expired</code>. Private-section domains are always flagged.</td></tr>
+  <tr><th>Public access</th><td>All monitoring data (dashboard, targets, rules, _psl TXT, events, snapshots, runs) is readable without logging in. Acknowledging, notes, re-checks, starting/cancelling runs, workers, schedule, settings, reports and user management require an admin login.</td></tr>
   <tr><th>Acknowledge</th><td>Acknowledging hides a target from "unacknowledged" views until a new flag type appears. "Accept current NS" makes the current NS set the new baseline (use after verifying a legitimate DNS migration).</td></tr>
 </table>
 

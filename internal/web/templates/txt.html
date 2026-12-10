@@ -11,8 +11,10 @@ Rules in the upstream <code>missingTXT</code> exemption list ({{$d.Exceptions}} 
 <p class="small"><b>missing</b> = non-compliant (no record, not exempt) · <b>valid</b> = record with PR link · <b>present</b> = record without PR link · <b>exempt</b> = no record, grandfathered · <b>unknown</b> = lookup failed (timeouts/servfail)</p>
 
 <div class="actions">
+  {{if $.Admin}}
   <form method="post" action="/runs/start" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="kind" value="txt"><input type="hidden" name="back" value="/txt"><button class="primary">run TXT scan on all private rules</button></form>
   <form method="post" action="/txt/refresh-exceptions" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>refresh exemption list from upstream</button></form>
+  {{end}}
   {{if $d.HasRun}}<span class="muted">last scan: <a href="/run/{{$d.LastRun.ID}}">#{{$d.LastRun.ID}}</a> <span class="st st-{{$d.LastRun.Status}}">{{$d.LastRun.Status}}</span> {{ago $d.LastRun.StartedAt}}</span>{{else}}<span class="muted">never scanned</span>{{end}}
 </div>
 

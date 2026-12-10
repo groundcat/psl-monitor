@@ -2,7 +2,7 @@
 {{$d := .Data}}
 <h1>Dashboard</h1>
 {{if not .Snap.Version}}
-<div class="flash err">The PSL has not been synced yet. Go to <a href="/workers">Workers</a> and start a "DNS check (private)" or "PSL sync" run.</div>
+<div class="flash err">The PSL has not been synced yet.{{if .Admin}} Go to <a href="/workers">Workers</a> and start a "DNS check (private)" or "PSL sync" run.{{end}}</div>
 {{end}}
 
 <div class="grid">

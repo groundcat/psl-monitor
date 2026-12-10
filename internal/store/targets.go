@@ -600,6 +600,7 @@ type TargetFilter struct {
 	NS            string // substring in current/baseline NS
 	Parked        bool
 	Inactive      bool // include removed targets
+	NoNote        bool // free-text search must not match admin notes (public views)
 	Sort          string
 	Desc          bool
 	Limit         int
@@ -652,6 +653,9 @@ func (f TargetFilter) where() (string, []any) {
 			w, a = append(w, "(name=? OR uname=?)"), append(a, strings.ToLower(q[1:]), strings.ToLower(q[1:]))
 		case strings.HasPrefix(q, "*."):
 			w, a = append(w, "(name LIKE ? OR uname LIKE ?)"), append(a, "%"+strings.ToLower(q[1:]), "%"+strings.ToLower(q[1:]))
+		case f.NoNote:
+			lq := "%" + strings.ToLower(q) + "%"
+			w, a = append(w, "(name LIKE ? OR uname LIKE ? OR entity LIKE ?)"), append(a, lq, lq, "%"+q+"%")
 		default:
 			lq := "%" + strings.ToLower(q) + "%"
 			w, a = append(w, "(name LIKE ? OR uname LIKE ? OR entity LIKE ? OR note LIKE ?)"), append(a, lq, lq, "%"+q+"%", "%"+q+"%")

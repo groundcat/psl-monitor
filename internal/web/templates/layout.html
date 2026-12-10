@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-{{if .User}}
+{{if not (eq .Nav "login" "setup")}}
 <header>
   <a class="brand" href="/">PSL Monitor</a>
   <a href="/" class="{{if eq .Nav "dash"}}on{{end}}">Dashboard</a>
@@ -19,16 +19,22 @@
   <a href="/rules" class="{{if eq .Nav "rules"}}on{{end}}">Rules</a>
   <a href="/events" class="{{if eq .Nav "events"}}on{{end}}">Events</a>
   <a href="/snapshots" class="{{if eq .Nav "snapshots"}}on{{end}}">Snapshots</a>
-  <a href="/workers" class="{{if eq .Nav "workers"}}on{{end}}">Workers</a>
+  {{if .Admin}}<a href="/workers" class="{{if eq .Nav "workers"}}on{{end}}">Workers</a>{{end}}
   <a href="/runs" class="{{if eq .Nav "runs"}}on{{end}}">Runs</a>
+  {{if .Admin}}
   <a href="/schedule" class="{{if eq .Nav "schedule"}}on{{end}}">Schedule</a>
   <a href="/settings" class="{{if eq .Nav "settings"}}on{{end}}">Settings</a>
   <a href="/users" class="{{if eq .Nav "users"}}on{{end}}">Users</a>
+  {{end}}
   <a href="/help" class="{{if eq .Nav "help"}}on{{end}}">Help</a>
   <span class="right">
     <span class="small" title="PSL commit {{.Snap.Commit}}">PSL {{if .Snap.Version}}{{.Snap.Version}}{{else}}not synced{{end}}</span>
+    {{if .User}}
     <a href="/account" class="{{if eq .Nav "account"}}on{{end}}">{{.User.Username}}</a>
     <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>logout</button></form>
+    {{else}}
+    <a href="/login">admin login</a>
+    {{end}}
   </span>
 </header>
 {{range .Running}}

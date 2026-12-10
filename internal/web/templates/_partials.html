@@ -30,7 +30,7 @@
     <td><span class="st st-{{.RDAP.Result}}">{{or .RDAP.Result "—"}}</span>{{if and .RDAPSource (ne .RDAPSource "rdap")}}<div class="small muted" title="registration data source">{{.RDAPSource}}</div>{{end}}</td>
     <td class="num">{{.RuleCount}}{{if .TXTMissing}}<div class="small st-missing" title="rules missing _psl TXT">txt-{{.TXTMissing}}</div>{{end}}</td>
     <td class="nowrap small">{{ago .DNSCheckedAt}}</td>
-    <td class="small">{{if not (isZero .AckedAt)}}{{.AckedBy}}{{if .AckedAt.Before .FlaggedSince}} <span class="st-missing">(stale)</span>{{end}}{{end}}</td>
+    <td class="small">{{if not (isZero .AckedAt)}}{{or .AckedBy "yes"}}{{if .AckedAt.Before .FlaggedSince}} <span class="st-missing">(stale)</span>{{end}}{{end}}</td>
   </tr>
   {{end}}
 </table>
