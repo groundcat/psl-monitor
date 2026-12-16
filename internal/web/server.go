@@ -96,6 +96,18 @@ func (s *Server) parseTemplates() error {
 			}
 			return template.URL(withQuery(v, "sort", col, "desc", desc, "page", ""))
 		},
+		"thousands": thousands,
+		"signed":    signed,
+		"svgnum":    svgNum,
+		"addf":      func(a, b float64) float64 { return a + b },
+		"mulf":      func(a, b float64) float64 { return a * b },
+		"divf": func(a, b float64) float64 {
+			if b == 0 {
+				return 0
+			}
+			return a / b
+		},
+		"itof":      func(n int) float64 { return float64(n) },
 		"ghurl":     func(n int) string { return ghRepo + "/pull/" + strconv.Itoa(n) },
 		"commiturl": func(h string) string { return ghRepo + "/commit/" + h },
 		"bugurl":    func(n int) string { return "https://bugzilla.mozilla.org/show_bug.cgi?id=" + strconv.Itoa(n) },

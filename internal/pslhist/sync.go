@@ -70,7 +70,8 @@ func (s *Syncer) ingest(ctx context.Context, head string, full bool, res *Result
 	since := s.St.GetSetting(KeyHead, "")
 	if since == head && !full {
 		s.logf("info", "PSL repository unchanged at %s", short(head))
-		return nil
+		// sizes may still be missing (e.g. history ingested by an older version)
+		return s.measureSizes(ctx)
 	}
 	if full || since == "" {
 		since = ""
@@ -108,8 +109,44 @@ func (s *Syncer) ingest(ctx context.Context, head string, full bool, res *Result
 	if err := s.St.RefreshRuleOrigins(ctx); err != nil {
 		return err
 	}
+	if err := s.measureSizes(ctx); err != nil {
+		return err
+	}
 	s.logf("info", "ingested %d list-changing commits up to %s", n, short(head))
 	return s.St.SetSetting(KeyHead, head)
+}
+
+// measureSizes counts the entries of the list at every list-changing
+// commit not measured yet. Sizes never change once cached.
+func (s *Syncer) measureSizes(ctx context.Context) error {
+	todo := s.St.UnsizedCommits()
+	if len(todo) == 0 {
+		return nil
+	}
+	sizes, err := s.Repo.Sizes(ctx, todo)
+	if err != nil {
+		return err
+	}
+	m := make(map[string]store.CommitSize, len(sizes))
+	for h, z := range sizes {
+		cs := store.CommitSize{Total: z.Total, ICANN: -1, Private: -1}
+		if z.Split {
+			cs.ICANN, cs.Private = z.ICANN, z.Private
+		}
+		m[h] = cs
+	}
+	// commits without any list file (should not happen) are marked 0 so
+	// they are not re-read on every sync
+	for _, h := range todo {
+		if _, ok := m[h]; !ok {
+			m[h] = store.CommitSize{Total: 0, ICANN: -1, Private: -1}
+		}
+	}
+	if err := s.St.SaveSizes(ctx, m); err != nil {
+		return err
+	}
+	s.logf("info", "measured the list size at %d commit(s)", len(sizes))
+	return nil
 }
 
 // RefreshOrigins recomputes rule origins after a PSL sync added rules.

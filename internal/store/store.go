@@ -248,6 +248,10 @@ func (s *Store) migrate() error {
 		{"targets", "sec_failing", "INTEGER NOT NULL DEFAULT 0"},
 	}
 	add = append(add, struct{ table, col, def string }{"gh_items", "merger_checked", "INTEGER NOT NULL DEFAULT 0"})
+	for _, c := range []string{"size_total", "size_icann", "size_private"} {
+		// -1 = not measured yet
+		add = append(add, struct{ table, col, def string }{"psl_commits", c, "INTEGER NOT NULL DEFAULT -1"})
+	}
 	for _, c := range prRuleCols {
 		add = append(add, struct{ table, col, def string }{"rules", c.col, c.def})
 	}

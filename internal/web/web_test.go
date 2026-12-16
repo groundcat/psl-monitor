@@ -86,7 +86,9 @@ func setup(t *testing.T) (*httptest.Server, *http.Client, *store.Store) {
 	hw, _ := st.NewHistoryWriter(context.Background())
 	hw.Add(context.Background(), store.PSLCommit{Hash: "abcdef1234567890", TS: time.Now().Add(-24 * time.Hour), Author: "git-author", Subject: "Add adobeaemcloud.com (#42)", PR: 42},
 		[]store.RuleChangeRow{{Rule: "adobeaemcloud.com", Name: "adobeaemcloud.com", Change: "added"}})
+	hw.Add(context.Background(), store.PSLCommit{Hash: "0000old", TS: time.Now().AddDate(-15, 0, 0), Subject: "Bug 1 - old"}, nil)
 	hw.Close()
+	st.SaveSizes(context.Background(), map[string]store.CommitSize{"abcdef1234567890": {Total: 10603, ICANN: 6953, Private: 3650}, "0000old": {Total: 4290, ICANN: -1, Private: -1}})
 	st.RefreshRuleOrigins(context.Background())
 	st.SaveOpenPR(context.Background(), 43, "fedcba", "abcdef", "", []store.PRRule{{Rule: "x.adobeaemcloud.com", Name: "x.adobeaemcloud.com", Reg: "adobeaemcloud.com", Section: "private", Change: "added"}})
 	st.Log(runID, "info", "hello")
@@ -128,7 +130,7 @@ func TestPagesRender(t *testing.T) {
 		t.Fatalf("setup: %d", resp.StatusCode)
 	}
 	tg, _ := st.GetTargetByName("private", "adobeaemcloud.com")
-	pages := []string{"/", "/targets", "/targets?flagged=1&unacked=1", "/targets?section=private&sort=expires&desc=1", "/targets?section=icann",
+	pages := []string{"/", "/?range=1y", "/?range=3y", "/?range=5y", "/?range=all", "/?range=bogus", "/targets", "/targets?flagged=1&unacked=1", "/targets?section=private&sort=expires&desc=1", "/targets?section=icann",
 		"/search?q=edu&tld=pl&exp_within=90&created_within=365&ns=sedo&parked=1&inactive=1&minsev=2&per=50&page=2",
 		"/target/" + itoa64(tg.ID), "/rules", "/rules?section=private&kind=wildcard&txt=valid&active=all", "/rules?keep=1", "/txt", "/txt?txt=valid", "/txt?keep=0&txt=", "/security-txt", "/security-txt?secreq=0&sec=", "/security-txt?sec=missing", "/rules?secreq=1", "/targets?sectxt=failing",
 		"/prs", "/prs?q=adobe&section=private&origin=pr&label=%E2%9C%85+autopull&requestor=req&merger=merger&merged_within=30&touches=1&sort=requested&desc=1&per=50", "/prs?pr=42", "/prs?sort=pr", "/prs.csv", "/prs/open", "/pr/42", "/pr/43",
@@ -146,6 +148,13 @@ func TestPagesRender(t *testing.T) {
 		}
 		if strings.Contains(string(body), "ZgotmplZ") {
 			t.Errorf("%s: unsafe template value", p)
+		}
+	}
+	resp, _ = cl.Get(ts.URL + "/?range=all")
+	db, _ := io.ReadAll(resp.Body)
+	for _, want := range []string{`<svg class="chart"`, "10,603", "ICANN", "Private", `href="/?range=5y#psl-size"`, "net change per year"} {
+		if !strings.Contains(string(db), want) {
+			t.Errorf("dashboard chart: missing %q", want)
 		}
 	}
 	resp, _ = cl.Get(ts.URL + "/prs?q=%3Dadobeaemcloud.com")

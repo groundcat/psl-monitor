@@ -211,6 +211,14 @@ links (merged ≤ 30 d, newest requests, Bugzilla era, changed often, …).
   diffed against the merge base with main, giving the rules it adds or removes with their
   section, entity and submitter. Only PRs whose head moved are re-analysed.
 
+**List size over time.** The same sync counts the entries (rules, not comments or blank lines) in
+the list at every list-changing commit and caches the result per commit, so each sync only
+measures new commits; the full history is measured in about 2 seconds. The dashboard shows a chart
+of total, ICANN and private entries with selectable ranges (1Y by month; 3Y, 5Y and All by year,
+plotting the size at the end of each period) and a bar panel of net change per period. ICANN /
+private counts start in March 2012, when the list was split into sections. The chart is plain SVG
+rendered on the server, so it needs no JavaScript.
+
 **Review context.** `/pr/<N>` shows, for every rule a PR requests, one grid of earlier PRs, issues and
 Bugzilla bugs: changes to a rule with the same name or the same registrable domain, PRs/issues
 mentioning either, and other open PRs requesting it (exact-name matches first). It also renders the

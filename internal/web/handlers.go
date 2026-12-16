@@ -28,6 +28,7 @@ import (
 // ---- dashboard
 
 type dashData struct {
+	Size      sizeChart
 	Counts    store.Counts
 	Sections  []string
 	SevLevels []int
@@ -42,6 +43,7 @@ type dashData struct {
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	d := dashData{
+		Size:      buildSizeChart(s.St, r.URL.Query().Get("range"), time.Now().UTC()),
 		Counts:    s.St.Counts(),
 		Sections:  []string{"private", "icann"},
 		SevLevels: []int{5, 4, 3, 2, 1, 0},
@@ -50,6 +52,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		FlagTypes: analyze.FlagTypes,
 		Jobs:      s.Sch.States(),
 	}
+	d.Size.Admin = user(r) != nil
 	d.Top, _, _ = s.St.SearchTargets(store.TargetFilter{MinSev: analyze.SevHigh, Unacked: true, Limit: 25})
 	d.Events, _ = s.St.ListEvents(eventScope(r, store.EventFilter{Limit: 15}))
 	d.LastRuns, _ = s.St.ListRuns("", 8, 0)

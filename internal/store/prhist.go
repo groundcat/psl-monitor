@@ -19,7 +19,10 @@ CREATE TABLE IF NOT EXISTS psl_commits (
 	author TEXT NOT NULL DEFAULT '',
 	subject TEXT NOT NULL DEFAULT '',
 	pr INTEGER NOT NULL DEFAULT 0,
-	bug INTEGER NOT NULL DEFAULT 0
+	bug INTEGER NOT NULL DEFAULT 0,
+	size_total INTEGER NOT NULL DEFAULT -1,
+	size_icann INTEGER NOT NULL DEFAULT -1,
+	size_private INTEGER NOT NULL DEFAULT -1
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_psl_commits_pr ON psl_commits(pr);
 CREATE TABLE IF NOT EXISTS rule_changes (
@@ -133,7 +136,9 @@ func (w *HistoryWriter) begin(ctx context.Context) error {
 		return err
 	}
 	w.tx = tx
-	if w.insC, err = tx.Prepare(`INSERT OR REPLACE INTO psl_commits(hash,ts,author,subject,pr,bug) VALUES(?,?,?,?,?,?)`); err != nil {
+	// keep cached sizes when a commit is re-ingested
+	if w.insC, err = tx.Prepare(`INSERT INTO psl_commits(hash,ts,author,subject,pr,bug) VALUES(?,?,?,?,?,?)
+		ON CONFLICT(hash) DO UPDATE SET ts=excluded.ts, author=excluded.author, subject=excluded.subject, pr=excluded.pr, bug=excluded.bug`); err != nil {
 		tx.Rollback()
 		return err
 	}
@@ -858,4 +863,150 @@ func sortMatches(m []Match) {
 		}
 		return m[i].Date.After(m[j].Date)
 	})
+}
+
+// ---- list size over time
+
+// UnsizedCommits returns list-changing commits whose size is not cached.
+func (s *Store) UnsizedCommits() []string {
+	rows, err := s.R.Query(`SELECT hash FROM psl_commits WHERE size_total<0 ORDER BY ts`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var h string
+		if rows.Scan(&h) == nil {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// CommitSize is a cached list size; ICANN/Private are -1 before the split.
+type CommitSize struct {
+	Total, ICANN, Private int
+}
+
+// SaveSizes caches list sizes per commit.
+func (s *Store) SaveSizes(ctx context.Context, m map[string]CommitSize) error {
+	return s.Tx(ctx, func(tx *sql.Tx) error {
+		st, err := tx.Prepare(`UPDATE psl_commits SET size_total=?, size_icann=?, size_private=? WHERE hash=?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		for h, z := range m {
+			if _, err := st.Exec(z.Total, z.ICANN, z.Private, h); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// SizePoint is the list size at the end of a period.
+type SizePoint struct {
+	Period  string    // e.g. "2026-12" or "2026"
+	TS      time.Time // last list change in the period
+	Total   int
+	ICANN   int // -1 before the 2012 section split
+	Private int
+	Commits int // list-changing commits in the period
+}
+
+// SizeSeries returns the list size at the end of each period ("month" or
+// "year") from since on (zero = all history). Periods without changes are
+// filled with the previous size, so the series is continuous up to now.
+func (s *Store) SizeSeries(period string, since, now time.Time) []SizePoint {
+	fmtStr := "%Y"
+	if period == "month" {
+		fmtStr = "%Y-%m"
+	}
+	rows, err := s.R.Query(`SELECT strftime('` + fmtStr + `', ts, 'unixepoch') AS p, ts, size_total, size_icann, size_private,
+			COUNT(*) OVER (PARTITION BY strftime('` + fmtStr + `', ts, 'unixepoch'))
+		FROM psl_commits WHERE size_total>0 ORDER BY ts`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var all []SizePoint
+	for rows.Next() {
+		var p SizePoint
+		var ts int64
+		if rows.Scan(&p.Period, &ts, &p.Total, &p.ICANN, &p.Private, &p.Commits) != nil {
+			continue
+		}
+		p.TS = FromUnix(ts)
+		if n := len(all); n > 0 && all[n-1].Period == p.Period {
+			all[n-1] = p // keep the last commit of the period
+		} else {
+			all = append(all, p)
+		}
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	// continuous periods from the first change (or since) to now
+	next := func(t time.Time) time.Time {
+		if period == "month" {
+			return t.AddDate(0, 1, 0)
+		}
+		return t.AddDate(1, 0, 0)
+	}
+	start := func(t time.Time) time.Time {
+		t = t.UTC()
+		if period == "month" {
+			return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+		}
+		return time.Date(t.Year(), 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	label := func(t time.Time) string {
+		if period == "month" {
+			return t.Format("2006-01")
+		}
+		return t.Format("2006")
+	}
+	first := start(all[0].TS)
+	if !since.IsZero() && start(since).After(first) {
+		first = start(since)
+	}
+	var out []SizePoint
+	i := 0
+	var cur SizePoint
+	have := false
+	for t := start(all[0].TS); !t.After(start(now)); t = next(t) {
+		lb := label(t)
+		p := SizePoint{Period: lb}
+		if i < len(all) && all[i].Period == lb {
+			cur, have = all[i], true
+			p = all[i]
+			i++
+		} else if have {
+			p.Total, p.ICANN, p.Private, p.TS = cur.Total, cur.ICANN, cur.Private, cur.TS
+		}
+		if have && !t.Before(first) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// SizeBefore returns the list size at the end of the bucket before the
+// given one ("" period label), or 0 if there is none.
+func (s *Store) SizeBefore(label, period string) int {
+	var start time.Time
+	var err error
+	if period == "month" {
+		start, err = time.Parse("2006-01", label)
+	} else {
+		start, err = time.Parse("2006", label)
+	}
+	if err != nil {
+		return 0
+	}
+	var n int
+	s.R.QueryRow(`SELECT size_total FROM psl_commits WHERE size_total>0 AND ts<? ORDER BY ts DESC LIMIT 1`, start.Unix()).Scan(&n)
+	return n
 }

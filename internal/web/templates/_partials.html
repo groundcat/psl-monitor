@@ -85,3 +85,53 @@
 {{define "keeptag"}}{{if eq .Section "private"}}{{if .KeepTXT}} <span class="tag" title="Added after guideline revision 808fa54 (2022-02-02): must keep _psl TXT in place to signal continued inclusion">keep _psl</span>{{else}} <span class="tag muted" title="On the PSL before guideline revision 808fa54 (2022-02-02): not required to keep _psl TXT in place">808fa54-exempt</span>{{end}}{{end}}{{end}}
 
 {{define "sectag"}}{{if eq .Section "private"}}{{if .SecRequired}}<a class="st st-{{or .SecStatus "unchecked"}}{{if or (eq .SecStatus "missing") (eq .SecStatus "invalid") (eq .SecStatus "expired")}} txt{{end}}" href="https://{{.Name}}/.well-known/security.txt" rel="noopener noreferrer" target="_blank" title="{{.SecDetail}}">{{or .SecStatus "unchecked"}}</a>{{else}}<span class="tag muted" title="Listed before 2026-12-06: not required to publish security.txt">exempt</span>{{end}}{{else}}<span class="muted">n/a</span>{{end}}{{end}}
+
+{{define "sizechart"}}{{$c := .}}
+<div class="box sizechart" id="psl-size">
+  <div class="chart-head">
+    <h3>PSL size over time <span class="muted small">entries (rules), excluding comments and blank lines</span></h3>
+    <span class="chart-ranges">{{range $c.Ranges}}<a class="btn{{if .On}} on{{end}}" href="/?range={{.Key}}#psl-size">{{.Label}}</a>{{end}}</span>
+  </div>
+  {{if $c.Empty}}
+  <p class="muted">No size history yet. It is computed from the publicsuffix/list git history by the <b>PR history sync</b> job{{if $c.Admin}} (Workers → start){{end}}.</p>
+  {{else}}
+  <p class="small">
+    <b>{{thousands $c.Last.Total}}</b> entries{{if $c.Last.Split}} (ICANN {{thousands $c.Last.ICANN}}, private {{thousands $c.Last.Private}}){{end}} ·
+    <b>{{signed $c.Change}}</b>{{if $c.Pct}} ({{$c.Pct}}%){{end}} over the range shown ·
+    <span class="muted">{{if eq $c.Period "month"}}month-end{{else}}year-end{{end}} sizes; the current {{$c.Period}} so far</span>
+  </p>
+  <svg class="chart" viewBox="0 0 {{$c.W}} {{$c.Total}}" role="img" aria-labelledby="psl-size-title psl-size-desc" preserveAspectRatio="xMidYMid meet">
+    <title id="psl-size-title">PSL size over time ({{$c.Range}})</title>
+    <desc id="psl-size-desc">Number of entries in the Public Suffix List at the end of each {{$c.Period}}, from {{$c.First.Label}} ({{thousands $c.First.Total}}) to {{$c.Last.Label}} ({{thousands $c.Last.Total}}).</desc>
+    <g class="grid-y">{{range $c.YTicks}}
+      <line x1="{{svgnum .X}}" x2="{{svgnum (addf .X (itof $c.PlotW))}}" y1="{{svgnum .Y}}" y2="{{svgnum .Y}}"/>
+      <text x="{{svgnum (addf .X -6)}}" y="{{svgnum (addf .Y 4)}}" text-anchor="end">{{.Label}}</text>{{end}}
+    </g>
+    <text class="axis-title" x="12" y="{{svgnum (addf (itof $c.PT) (divf (itof $c.PlotH) 2))}}" transform="rotate(-90 12 {{svgnum (addf (itof $c.PT) (divf (itof $c.PlotH) 2))}})" text-anchor="middle">entries</text>
+    {{range $c.Series}}{{if .Show}}<polyline class="line {{.Class}}" points="{{.Path}}"/>{{end}}{{end}}
+    {{range $c.Points}}<g class="pt">
+      <circle class="s-total" cx="{{svgnum .X}}" cy="{{svgnum .Y}}" r="{{if gt (len $c.Points) 40}}2{{else}}3.5{{end}}"/>
+      <rect class="hit" x="{{svgnum (addf .X (divf (itof $c.PlotW) (mulf (itof (len $c.Points)) -2)))}}" y="{{$c.PT}}" width="{{svgnum (divf (itof $c.PlotW) (itof (len $c.Points)))}}" height="{{$c.PlotH}}"/>
+      <title>{{.Label}}: {{thousands .Total}} entries{{if .Split}} (ICANN {{thousands .ICANN}}, private {{thousands .Private}}){{end}} · {{signed .Delta}} · {{.Commits}} list change(s)</title>
+    </g>{{end}}
+    <g class="axis-x">{{range $c.XTicks}}
+      <line x1="{{svgnum .X}}" x2="{{svgnum .X}}" y1="{{svgnum .Y}}" y2="{{svgnum (addf .Y 4)}}"/>
+      <text x="{{svgnum .X}}" y="{{svgnum (addf .Y 17)}}" text-anchor="middle">{{.Label}}</text>{{end}}
+    </g>
+    <g class="delta">
+      <text class="axis-title" x="{{$c.PL}}" y="{{svgnum (addf (itof $c.DTop) -2)}}">net change per {{$c.Period}}</text>
+      <line class="zero" x1="{{$c.PL}}" x2="{{add $c.PL $c.PlotW}}" y1="{{svgnum $c.DZero}}" y2="{{svgnum $c.DZero}}"/>
+      <text x="{{add $c.PL -6}}" y="{{add $c.DTop 10}}" text-anchor="end">+{{$c.DLabel}}</text>
+      <text x="{{add $c.PL -6}}" y="{{svgnum (addf $c.DZero 4)}}" text-anchor="end">0</text>
+      <text x="{{add $c.PL -6}}" y="{{add $c.DTop $c.DH}}" text-anchor="end">−{{$c.DLabel}}</text>
+      {{range $c.Points}}<rect class="{{if lt .Delta 0}}neg{{else}}pos{{end}}" x="{{svgnum .BX}}" y="{{svgnum .BY}}" width="{{svgnum .BW}}" height="{{svgnum .BH}}"><title>{{.Label}}: {{signed .Delta}}</title></rect>{{end}}
+    </g>
+  </svg>
+  <div class="legend chart-legend small">
+    {{range $c.Series}}{{if .Show}}<span><i class="sw {{.Class}}"></i>{{.Name}}{{if ge .Last 0}} <b>{{thousands .Last}}</b>{{end}}</span>{{end}}{{end}}
+    <span><i class="sw bar-pos"></i>growth</span><span><i class="sw bar-neg"></i>shrinkage</span>
+    {{if or $c.SplitAt (not $c.Last.Split)}}<span class="muted">ICANN / private split recorded since 2012-03 (bug 712640)</span>{{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}

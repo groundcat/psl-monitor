@@ -173,6 +173,14 @@ func TestSyncEndToEnd(t *testing.T) {
 	if !nums[10] || !nums[5] || nums[11] {
 		t.Fatalf("matches: %+v", ms)
 	}
+	// list sizes are cached per commit: 2 rules, then 3
+	series := st.SizeSeries("year", time.Time{}, time.Now())
+	if len(series) != 1 || series[0].Total != 3 || series[0].ICANN != 2 || series[0].Private != 1 || series[0].Commits != 2 {
+		t.Fatalf("sizes: %+v", series)
+	}
+	if len(st.UnsizedCommits()) != 0 {
+		t.Fatal("unsized commits left")
+	}
 	// second run: nothing new, PR head unchanged
 	res, err = s.Run(ctx, false)
 	if err != nil || res.Commits != 0 || res.Analyzed != 0 {
@@ -188,5 +196,17 @@ func TestSyncEndToEnd(t *testing.T) {
 	}
 	if _, n, _ := st.SearchPRRows(store.PRFilter{MergedBy: "simon"}); n != 1 {
 		t.Fatalf("merger filter: %d", n)
+	}
+}
+
+func TestCountEntries(t *testing.T) {
+	old := "// comment\n\ncom\nnet\n*.jp\n!city.kobe.jp\ncom  // dup\n"
+	if z := CountEntries([]byte(old)); z.Total != 4 || z.Split {
+		t.Fatalf("unsplit: %+v", z)
+	}
+	split := "// header\nignored.example\n// ===BEGIN ICANN DOMAINS===\ncom\n\n// x\nnet\n// ===END ICANN DOMAINS===\n" +
+		"// ===BEGIN PRIVATE DOMAINS===\n// Foo\nfoo.example\n*.bar.example\n// ===END PRIVATE DOMAINS===\n"
+	if z := CountEntries([]byte(split)); z.Total != 4 || z.ICANN != 2 || z.Private != 2 || !z.Split {
+		t.Fatalf("split: %+v", z)
 	}
 }
