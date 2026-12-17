@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · PSL Monitor</title>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="{{asset "style.css"}}">
 </head>
 <body>
 {{if not (eq .Nav "login" "setup")}}
@@ -48,7 +48,7 @@
 {{if .Error}}<div class="flash err">{{.Error}}</div>{{end}}
 {{template "content" .}}
 </main>
-<script src="/static/app.js"></script>
+<script src="{{asset "app.js"}}"></script>
 </body>
 </html>
 {{define "sevtag"}}<span class="sev sev-{{sev .}}">{{sev .}}</span>{{end}}

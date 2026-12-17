@@ -248,6 +248,7 @@ func (s *Store) migrate() error {
 		{"targets", "sec_failing", "INTEGER NOT NULL DEFAULT 0"},
 	}
 	add = append(add, struct{ table, col, def string }{"gh_items", "merger_checked", "INTEGER NOT NULL DEFAULT 0"})
+	add = append(add, struct{ table, col, def string }{"psl_commits", "seq", "INTEGER NOT NULL DEFAULT 0"})
 	for _, c := range []string{"size_total", "size_icann", "size_private"} {
 		// -1 = not measured yet
 		add = append(add, struct{ table, col, def string }{"psl_commits", c, "INTEGER NOT NULL DEFAULT -1"})
@@ -265,6 +266,13 @@ func (s *Store) migrate() error {
 				return err
 			}
 		}
+	}
+	// psl_commits ingested before seq existed: restore git order from
+	// rule_changes ids (inserted oldest commit first), then timestamps
+	if _, err := s.W.Exec(`UPDATE psl_commits SET seq=o.n FROM (
+		SELECT c.hash, ROW_NUMBER() OVER (ORDER BY COALESCE((SELECT MIN(id) FROM rule_changes rc WHERE rc.hash=c.hash), 0), c.ts) AS n
+		FROM psl_commits c) o WHERE o.hash=psl_commits.hash AND (SELECT COUNT(*) FROM psl_commits WHERE seq=0) > 0`); err != nil {
+		return err
 	}
 	// rows cached before the WHOIS fallback existed came from RDAP
 	if _, err := s.W.Exec(`UPDATE targets SET rdap_source='rdap' WHERE rdap_source='' AND rdap_result IN ('found','not_found')`); err != nil {

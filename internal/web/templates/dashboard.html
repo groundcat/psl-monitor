@@ -5,9 +5,8 @@
 <div class="flash err">The PSL has not been synced yet.{{if .Admin}} Go to <a href="/workers">Workers</a> and start a "DNS check (private)" or "PSL sync" run.{{end}}</div>
 {{end}}
 
-{{template "sizechart" $d.Size}}
-
 <div class="grid">
+{{template "sizechart" $d.Size}}
 {{range $sec := $d.Sections}}
   <div class="box">
     <h3>{{if eq $sec "private"}}Private section{{else}}ICANN section{{end}} — {{index $d.Counts.BySection $sec}} targets</h3>

@@ -25,7 +25,22 @@ var chartRanges = []struct {
 	{"all", "All", "year", 0},
 }
 
+// Chart colours. They are emitted as SVG presentation attributes (allowed by
+// the CSP, unlike style attributes) so the chart renders correctly even if a
+// stale stylesheet is served; style.css uses the same values.
+const (
+	colTotal   = "#0b57d0"
+	colICANN   = "#1e7b34"
+	colPrivate = "#c44d00"
+	colGrowth  = "#2e9e4f"
+	colShrink  = "#c62828"
+	colGrid    = "#d8dbde"
+	colAxis    = "#8b9096"
+	colText    = "#5f6368"
+)
+
 type chartSeries struct {
+	Color       string
 	Name, Class string
 	Path        string // polyline points
 	Last        int
@@ -48,6 +63,7 @@ type chartPoint struct {
 }
 
 type sizeChart struct {
+	Col     map[string]string
 	Admin   bool
 	Range   string
 	Ranges  []chartRangeLink
@@ -80,8 +96,11 @@ type chartRangeLink struct {
 }
 
 func buildSizeChart(st *store.Store, rangeKey string, now time.Time) sizeChart {
-	c := sizeChart{W: 900, H: 300, PL: 64, PR: 16, PT: 14, PB: 34}
+	// card-sized: rendered near 1:1 in a ~330-450 px wide grid card, so
+	// 11-unit text stays ~11 px on screen
+	c := sizeChart{W: 340, H: 200, PL: 44, PR: 8, PT: 10, PB: 26}
 	c.PlotW, c.PlotH = c.W-c.PL-c.PR, c.H-c.PT-c.PB
+	c.Col = map[string]string{"total": colTotal, "growth": colGrowth, "shrink": colShrink, "grid": colGrid, "axis": colAxis, "text": colText}
 	sel := chartRanges[0]
 	for _, r := range chartRanges {
 		if r.Key == rangeKey {
@@ -110,7 +129,7 @@ func buildSizeChart(st *store.Store, rangeKey string, now time.Time) sizeChart {
 	for _, p := range pts {
 		maxV = max(maxV, p.Total)
 	}
-	step := niceStep(float64(maxV) / 5)
+	step := niceStep(float64(maxV) / 4)
 	hi := math.Ceil(float64(maxV)/step) * step
 	if hi <= 0 {
 		hi = step
@@ -122,7 +141,8 @@ func buildSizeChart(st *store.Store, rangeKey string, now time.Time) sizeChart {
 	for v := 0.0; v <= hi+step/2; v += step {
 		c.YTicks = append(c.YTicks, chartTick{X: float64(c.PL), Y: y(int(v)), Label: thousands(int(v))})
 	}
-	every := max(1, (len(pts)+11)/12)
+	// at most ~6 x labels at this width
+	every := max(1, (len(pts)+4)/5)
 	var total, icann, priv []string
 	for i, p := range pts {
 		cp := chartPoint{X: x(i), Y: y(p.Total), Label: p.Period, Total: p.Total, ICANN: p.ICANN, Private: p.Private, Split: p.ICANN >= 0, Commits: p.Commits}
@@ -144,7 +164,10 @@ func buildSizeChart(st *store.Store, rangeKey string, now time.Time) sizeChart {
 			lb := p.Period
 			if sel.Period == "month" {
 				if t, err := time.Parse("2006-01", p.Period); err == nil {
-					lb = t.Format("Jan 06")
+					lb = t.Format("Jan")
+					if t.Month() == time.January || i == len(pts)-1-((len(pts)-1)/every)*every {
+						lb = t.Format("Jan 06")
+					}
 				}
 			}
 			c.XTicks = append(c.XTicks, chartTick{X: cp.X, Y: float64(c.PT + c.PlotH), Label: lb})
@@ -152,9 +175,9 @@ func buildSizeChart(st *store.Store, rangeKey string, now time.Time) sizeChart {
 	}
 	last := pts[len(pts)-1]
 	c.Series = []chartSeries{
-		{Name: "Total", Class: "s-total", Path: strings.Join(total, " "), Last: last.Total, Show: true},
-		{Name: "ICANN", Class: "s-icann", Path: strings.Join(icann, " "), Last: last.ICANN, Show: len(icann) > 0},
-		{Name: "Private", Class: "s-private", Path: strings.Join(priv, " "), Last: last.Private, Show: len(priv) > 0},
+		{Color: colTotal, Name: "Total", Class: "s-total", Path: strings.Join(total, " "), Last: last.Total, Show: true},
+		{Color: colICANN, Name: "ICANN", Class: "s-icann", Path: strings.Join(icann, " "), Last: last.ICANN, Show: len(icann) > 0},
+		{Color: colPrivate, Name: "Private", Class: "s-private", Path: strings.Join(priv, " "), Last: last.Private, Show: len(priv) > 0},
 	}
 	// net change per bucket (second panel)
 	maxD := 1
@@ -163,7 +186,7 @@ func buildSizeChart(st *store.Store, rangeKey string, now time.Time) sizeChart {
 	}
 	dstep := niceStep(float64(maxD) / 2)
 	c.DMax = math.Ceil(float64(maxD)/dstep) * dstep
-	c.DTop, c.DH = c.H+10, 90
+	c.DTop, c.DH = c.H+14, 56
 	zero := float64(c.DTop) + float64(c.DH)/2
 	c.DZero = zero
 	for i := range c.Points {
@@ -176,7 +199,7 @@ func buildSizeChart(st *store.Store, rangeKey string, now time.Time) sizeChart {
 		}
 	}
 	c.DLabel = thousands(int(c.DMax))
-	c.Total = c.H + 10 + c.DH + 18
+	c.Total = c.DTop + c.DH + 4
 	c.First, c.Last = c.Points[0], c.Points[len(c.Points)-1]
 	c.Change = c.Last.Total - c.First.Total + c.First.Delta
 	if base := c.First.Total - c.First.Delta; base > 0 {

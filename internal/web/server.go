@@ -3,8 +3,10 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
@@ -96,6 +98,7 @@ func (s *Server) parseTemplates() error {
 			}
 			return template.URL(withQuery(v, "sort", col, "desc", desc, "page", ""))
 		},
+		"asset":     assetURL,
 		"thousands": thousands,
 		"signed":    signed,
 		"svgnum":    svgNum,
@@ -248,9 +251,47 @@ func (s *Server) Handler() (http.Handler, error) {
 	return s.secHeaders(s.recoverer(mux)), nil
 }
 
+// staticVersions maps a static file name to a short hash of its content.
+// Pages reference assets as /static/<name>?v=<hash>, so a deploy with
+// changed CSS/JS gets a new URL and no browser or CDN can serve a stale copy.
+// (Embedded files have no modification time, so caches cannot revalidate.)
+var staticVersions = func() map[string]string {
+	m := map[string]string{}
+	files, _ := fs.Glob(assets, "static/*")
+	for _, f := range files {
+		b, err := assets.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		sum := sha256.Sum256(b)
+		m[strings.TrimPrefix(f, "static/")] = hex.EncodeToString(sum[:])[:12]
+	}
+	return m
+}()
+
+// assetURL returns the versioned URL of a static file.
+func assetURL(name string) string {
+	if v, ok := staticVersions[name]; ok {
+		return "/static/" + name + "?v=" + v
+	}
+	return "/static/" + name
+}
+
 func cacheStatic(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		v, known := staticVersions[name]
+		switch {
+		case known && r.URL.Query().Get("v") == v:
+			// content-addressed URL: safe to cache for a long time
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		default:
+			// unversioned or outdated URL: always revalidate
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		if known {
+			w.Header().Set("ETag", `"`+v+`"`)
+		}
 		h.ServeHTTP(w, r)
 	})
 }

@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS psl_commits (
 	subject TEXT NOT NULL DEFAULT '',
 	pr INTEGER NOT NULL DEFAULT 0,
 	bug INTEGER NOT NULL DEFAULT 0,
+	seq INTEGER NOT NULL DEFAULT 0,
 	size_total INTEGER NOT NULL DEFAULT -1,
 	size_icann INTEGER NOT NULL DEFAULT -1,
 	size_private INTEGER NOT NULL DEFAULT -1
@@ -137,7 +138,8 @@ func (w *HistoryWriter) begin(ctx context.Context) error {
 	}
 	w.tx = tx
 	// keep cached sizes when a commit is re-ingested
-	if w.insC, err = tx.Prepare(`INSERT INTO psl_commits(hash,ts,author,subject,pr,bug) VALUES(?,?,?,?,?,?)
+	// seq keeps git's first-parent order: several commits can share a timestamp
+	if w.insC, err = tx.Prepare(`INSERT INTO psl_commits(hash,ts,author,subject,pr,bug,seq) VALUES(?,?,?,?,?,?,(SELECT COALESCE(MAX(seq),0)+1 FROM psl_commits))
 		ON CONFLICT(hash) DO UPDATE SET ts=excluded.ts, author=excluded.author, subject=excluded.subject, pr=excluded.pr, bug=excluded.bug`); err != nil {
 		tx.Rollback()
 		return err
@@ -926,7 +928,7 @@ func (s *Store) SizeSeries(period string, since, now time.Time) []SizePoint {
 	}
 	rows, err := s.R.Query(`SELECT strftime('` + fmtStr + `', ts, 'unixepoch') AS p, ts, size_total, size_icann, size_private,
 			COUNT(*) OVER (PARTITION BY strftime('` + fmtStr + `', ts, 'unixepoch'))
-		FROM psl_commits WHERE size_total>0 ORDER BY ts`)
+		FROM psl_commits WHERE size_total>0 ORDER BY ts, seq`)
 	if err != nil {
 		return nil
 	}
@@ -1007,6 +1009,6 @@ func (s *Store) SizeBefore(label, period string) int {
 		return 0
 	}
 	var n int
-	s.R.QueryRow(`SELECT size_total FROM psl_commits WHERE size_total>0 AND ts<? ORDER BY ts DESC LIMIT 1`, start.Unix()).Scan(&n)
+	s.R.QueryRow(`SELECT size_total FROM psl_commits WHERE size_total>0 AND ts<? ORDER BY ts DESC, seq DESC LIMIT 1`, start.Unix()).Scan(&n)
 	return n
 }

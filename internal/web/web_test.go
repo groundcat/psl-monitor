@@ -152,10 +152,25 @@ func TestPagesRender(t *testing.T) {
 	}
 	resp, _ = cl.Get(ts.URL + "/?range=all")
 	db, _ := io.ReadAll(resp.Body)
-	for _, want := range []string{`<svg class="chart"`, "10,603", "ICANN", "Private", `href="/?range=5y#psl-size"`, "net change per year"} {
+	for _, want := range []string{`<svg class="chart"`, "10,603", "ICANN", "Private", `href="/?range=5y#psl-size"`, "net change per year",
+		// colours as presentation attributes, so a stale stylesheet cannot black the chart out
+		`class="hit"`, `fill="transparent"`, `class="line s-total"`, `fill="none" stroke="#0b57d0"`, `stroke="#1e7b34"`,
+		`fill="#2e9e4f"`, `stroke="#c44d00"`} {
 		if !strings.Contains(string(db), want) {
 			t.Errorf("dashboard chart: missing %q", want)
 		}
+	}
+	if !regexp.MustCompile(`<div class="grid">\s*<div class="box sizechart"`).Match(db) {
+		t.Error("size chart is not the first card of the dashboard grid")
+	}
+	// versioned, long-cached stylesheet; unversioned URL must revalidate
+	if m := regexp.MustCompile(`/static/style\.css\?v=[0-9a-f]{12}`).Find(db); m == nil {
+		t.Error("stylesheet link is not versioned")
+	} else if r, _ := cl.Get(ts.URL + string(m)); !strings.Contains(r.Header.Get("Cache-Control"), "immutable") {
+		t.Errorf("versioned css cache-control: %q", r.Header.Get("Cache-Control"))
+	}
+	if r, _ := cl.Get(ts.URL + "/static/style.css"); r.Header.Get("Cache-Control") != "no-cache" {
+		t.Errorf("unversioned css cache-control: %q", r.Header.Get("Cache-Control"))
 	}
 	resp, _ = cl.Get(ts.URL + "/prs?q=%3Dadobeaemcloud.com")
 	pb, _ := io.ReadAll(resp.Body)

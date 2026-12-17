@@ -93,32 +93,28 @@ pre.log .error { color: #ff6b6b; }
 details summary { cursor: pointer; }
 .right { text-align: right; }
 
-/* PSL size chart */
-.sizechart { margin: 1rem 0; }
-.chart-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .6rem; }
+/* PSL size chart (dashboard card). Colours are also set as SVG
+   presentation attributes in the template; these rules add hover states. */
+.sizechart { min-width: 0; }
+.chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
 .chart-head h3 { margin: 0; }
-.chart-ranges { margin-left: auto; display: flex; gap: .25rem; }
+.chart-ranges { margin-left: auto; display: flex; gap: .2rem; }
+.chart-ranges .btn { padding: .05rem .45rem; font-size: .85em; }
 .chart-ranges .btn.on { background: #22262a; color: #fff; border-color: #22262a; }
-svg.chart { width: 100%; height: auto; display: block; font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-svg.chart text { fill: var(--muted); }
-svg.chart .axis-title { fill: var(--fg); font-weight: 600; }
-svg.chart .grid-y line { stroke: var(--line); stroke-dasharray: 2 3; }
-svg.chart .axis-x line, svg.chart .delta .zero { stroke: var(--muted); }
-svg.chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-sub, .chart-sum { margin: .25rem 0; overflow-wrap: anywhere; }
+svg.chart { display: block; width: 100%; height: auto; max-width: 560px; overflow: visible; }
+svg.chart text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+svg.chart .line { fill: none; stroke-width: 2; }
 svg.chart .s-total { stroke: #0b57d0; }
 svg.chart .s-icann { stroke: #1e7b34; }
 svg.chart .s-private { stroke: #c44d00; }
-svg.chart circle.s-total { fill: #0b57d0; stroke: none; }
 svg.chart .hit { fill: transparent; }
-svg.chart .pt:hover circle { r: 5; }
-svg.chart .pt:hover .hit { fill: rgba(11, 87, 208, .06); }
-svg.chart .delta .pos { fill: #1e7b34; opacity: .75; }
-svg.chart .delta .neg { fill: #b00020; opacity: .75; }
+svg.chart .pt:hover .hit { fill: rgba(11, 87, 208, .08); }
+svg.chart .pt:hover .dot { r: 4.5; }
+svg.chart .delta .pos { fill: #2e9e4f; }
+svg.chart .delta .neg { fill: #c62828; }
+svg.chart .delta rect { opacity: .8; }
 svg.chart .delta rect:hover { opacity: 1; }
-.chart-legend { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin-top: .3rem; }
-.chart-legend .sw { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: .35rem; }
-.chart-legend .sw.s-total { background: #0b57d0; }
-.chart-legend .sw.s-icann { background: #1e7b34; }
-.chart-legend .sw.s-private { background: #c44d00; }
-.chart-legend .sw.bar-pos { background: #1e7b34; height: 8px; opacity: .75; }
-.chart-legend .sw.bar-neg { background: #b00020; height: 8px; opacity: .75; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: .2rem .9rem; margin-top: .3rem; }
+.chart-legend span { white-space: nowrap; }
+.chart-legend .sw { display: inline-block; width: 14px; height: 8px; vertical-align: middle; margin-right: .3rem; }
