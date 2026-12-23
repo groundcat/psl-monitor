@@ -578,6 +578,46 @@ func splitLabels(s string) []string {
 	return strings.Split(s, ",")
 }
 
+// TakeoverCandidate compares a rule's most recent addition to its target's
+// current registration. A not_found result can retain an old creation date.
+type TakeoverCandidate struct {
+	PRRow
+	Created, Checked  time.Time
+	Source, Registrar string
+	GapDays           int
+}
+
+func (s *Store) TakeoverCandidates(ctx context.Context, section, search string) ([]TakeoverCandidate, error) {
+	where, args := (PRFilter{Section: section, Q: search}).where()
+	// Use UTC calendar days: WHOIS often omits the time of day.
+	const gap = `(t.rdap_created / 86400 - (` + mergeTS + `) / 86400)`
+	rows, err := s.R.QueryContext(ctx, `SELECT r.raw,r.section,r.entity,t.id,t.name,t.rdap_created,t.rdap_checked_at,t.rdap_source,t.rdap_registrar,
+		r.origin_hash,r.origin_ts,r.origin_pr,r.origin_bug,r.origin_subject,r.origin_author,
+		COALESCE(g.title,''),COALESCE(g.author,''),COALESCE(g.created,0),COALESCE(g.merged,0),COALESCE(g.merged_by,''),COALESCE(g.labels,''),`+gap+
+		prFrom+` WHERE `+where+` AND t.active=1 AND t.rdap_result='found' AND t.rdap_created>0
+		AND (`+mergeTS+`)>0 AND `+gap+`>0 ORDER BY t.rdap_created DESC,t.name,r.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TakeoverCandidate
+	for rows.Next() {
+		var c TakeoverCandidate
+		var created, checked, origin, requested, merged int64
+		var labels string
+		if err := rows.Scan(&c.Raw, &c.Section, &c.Entity, &c.TargetID, &c.TargetName, &created, &checked, &c.Source, &c.Registrar,
+			&c.OriginHash, &origin, &c.OriginPR, &c.OriginBug, &c.OriginSubject, &c.OriginAuthor,
+			&c.Title, &c.Requestor, &requested, &merged, &c.MergedBy, &labels, &c.GapDays); err != nil {
+			return nil, err
+		}
+		c.Created, c.Checked = FromUnix(created), FromUnix(checked)
+		c.OriginTS, c.Requested, c.Merged = FromUnix(origin), FromUnix(requested), FromUnix(merged)
+		c.Labels = splitLabels(labels)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // GHLabels returns all labels seen on cached items.
 func (s *Store) GHLabels() []string {
 	rows, err := s.R.Query(`SELECT labels FROM gh_items WHERE labels<>''`)

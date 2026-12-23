@@ -16,6 +16,7 @@
   <a href="/targets?section=icann" class="{{if eq .Nav "icann"}}on{{end}}">ICANN</a>
   <a href="/search" class="{{if eq .Nav "search"}}on{{end}}">Search</a>
   <a href="/prs" class="{{if eq .Nav "prs"}}on{{end}}">PR</a>
+  {{if .Admin}}<a href="/takenover" class="{{if eq .Nav "takenover"}}on{{end}}">Takenover</a>{{end}}
   <a href="/txt" class="{{if eq .Nav "txt"}}on{{end}}">_psl TXT</a>
   <a href="/dnssec" class="{{if eq .Nav "dnssec"}}on{{end}}">DNSSEC</a>
   <a href="/security" class="{{if eq .Nav "security"}}on{{end}}">Security</a>

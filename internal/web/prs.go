@@ -15,6 +15,30 @@ import (
 
 const ghRepo = "https://github.com/publicsuffix/list"
 
+type takenoverData struct {
+	Items                       []store.TakeoverCandidate
+	Total, Domains, Page, Pages int
+}
+
+func (s *Server) takenover(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	items, err := s.St.TakeoverCandidates(r.Context(), q.Get("section"), strings.TrimSpace(q.Get("q")))
+	if err != nil {
+		http.Error(w, "Could not compare registration and PSL dates", 500)
+		return
+	}
+	names := map[string]bool{}
+	for _, item := range items {
+		names[item.TargetName] = true
+	}
+	const per = 100
+	d := takenoverData{Total: len(items), Domains: len(names), Pages: (len(items) + per - 1) / per}
+	d.Page = max(1, min(d.Pages, atoi(q.Get("page"), 1)))
+	start := (d.Page - 1) * per
+	d.Items = items[start:min(start+per, len(items))]
+	s.render(w, r, "takenover", page{Title: "Takenover", Nav: "takenover", Data: d})
+}
+
 // ---- PR page: one row per rule with the PR that added it
 
 type prsData struct {

@@ -226,6 +226,7 @@ func (s *Server) Handler() (http.Handler, error) {
 
 	auth := func(p string, h http.HandlerFunc) { mux.Handle(p, s.requireAuth(h)) }
 	auth("POST /logout", s.logout)
+	auth("GET /takenover", s.takenover)
 	auth("POST /target/{id}/ack", s.targetAck)
 	auth("POST /target/{id}/unack", s.targetUnack)
 	auth("POST /target/{id}/note", s.targetNote)

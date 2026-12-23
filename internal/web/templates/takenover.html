@@ -1,0 +1,31 @@
+{{define "content"}}
+{{$d := .Data}}{{$q := .Q}}
+<h1>Takenover <span class="muted small">{{$d.Total}} rules · {{$d.Domains}} domains</span></h1>
+<p>These domains have a cached registration date later than the rule’s latest addition to the PSL. A later date can indicate a new registration, but does not prove a change of ownership.</p>
+<p class="muted small">Dates are compared by UTC day. Private rules use the registrable domain. The PSL date comes from the merged PR or, if unavailable, the originating commit. Entries without both dates or a current registration record are excluded.</p>
+<form class="filters" method="get" action="/takenover">
+  <label>Rule, entity, submitter or PR title <input type="search" name="q" value="{{$q.Get "q"}}"></label>
+  <label>Section <select name="section"><option value="">Both</option>{{range (split "private,icann")}}<option {{if eq . ($q.Get "section")}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <button class="primary">Apply</button><a href="/takenover">Reset</a>
+</form>
+{{template "pager" (pg $d.Page $d.Pages .Q)}}
+<div class="table-scroll"><table class="compact">
+<tr><th>Domain</th><th>Section · PSL rule</th><th>Added to PSL</th><th>Created</th><th>Days later</th><th>Registration</th><th>Origin</th><th>Requestor</th><th>Merger</th></tr>
+{{range $d.Items}}
+<tr>
+  <td class="wrap"><a href="/target/{{.TargetID}}">{{.TargetName}}</a><div class="small"><a href="/events?q={{.TargetName}}">Events</a></div></td>
+  <td class="wrap">{{.Section}} · <a href="/prs?q=%3D{{.Raw}}&section={{.Section}}">{{.Raw}}</a><div class="muted small">{{.Entity}}</div></td>
+  <td class="nowrap">{{date .MergeDate}}<div class="muted small">{{if isZero .Merged}}Git origin{{else}}PR merge{{end}}</div></td>
+  <td class="nowrap"><b>{{date .Created}}</b></td><td class="num">{{thousands .GapDays}}</td>
+  <td>{{template "srctag" .Source}} {{.Registrar}}<div class="muted small">Checked {{ago .Checked}}</div></td>
+  <td class="wrap">{{if .OriginPR}}<a href="{{ghurl .OriginPR}}" target="_blank" rel="noopener noreferrer">#{{.OriginPR}} ↗</a> · <a href="/pr/{{.OriginPR}}">PR history</a>
+    {{else if .OriginBug}}<a href="{{bugurl .OriginBug}}">Bug {{.OriginBug}}</a>{{end}}
+    {{if .OriginHash}} <a href="{{commiturl .OriginHash}}">{{short .OriginHash}}</a>{{end}}
+    <div>{{or .Title .OriginSubject}}</div>{{range .Labels}}<span class="tag">{{.}}</span> {{end}}</td>
+  <td>{{or .Requestor "—"}}{{if not (isZero .Requested)}}<div class="muted small">{{date .Requested}}</div>{{end}}{{if and (not .Requestor) .OriginAuthor}}<div class="small">Git author: {{.OriginAuthor}}</div>{{end}}</td>
+  <td>{{or .MergedBy "—"}}</td>
+</tr>
+{{else}}<tr><td colspan="9">No matches in the cached data. Check the <a href="/workers">PR history and RDAP scans</a> for coverage.</td></tr>{{end}}
+</table></div>
+{{template "pager" (pg $d.Page $d.Pages .Q)}}
+{{end}}

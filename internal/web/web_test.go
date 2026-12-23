@@ -261,7 +261,7 @@ func TestPagesRender(t *testing.T) {
 		if resp.StatusCode != 200 {
 			t.Errorf("anon %s: HTTP %d %s", p, resp.StatusCode, resp.Header.Get("Location"))
 		}
-		for _, leak := range []string{`name="csrf"`, "secret-admin-note", ">admin<", "/workers\"", "/settings\"", "/users\"", "careful"} {
+		for _, leak := range []string{`name="csrf"`, "secret-admin-note", ">admin<", "/takenover", "/workers\"", "/settings\"", "/users\"", "careful"} {
 			if strings.Contains(string(body), leak) {
 				t.Errorf("anon %s: page contains %q", p, leak)
 			}
@@ -300,7 +300,7 @@ func TestPagesRender(t *testing.T) {
 	if strings.Contains(string(body), "adobeaemcloud.com") {
 		t.Error("anonymous search matched an admin note")
 	}
-	for _, p := range []string{"/workers", "/schedule", "/settings", "/users", "/account", "/report/preview"} {
+	for _, p := range []string{"/takenover", "/workers", "/schedule", "/settings", "/users", "/account", "/report/preview"} {
 		resp, _ := anon.Get(ts.URL + p)
 		if resp.StatusCode != 303 || !strings.Contains(resp.Header.Get("Location"), "/login") {
 			t.Errorf("anon GET %s should redirect to login, got %d", p, resp.StatusCode)
@@ -316,6 +316,51 @@ func TestPagesRender(t *testing.T) {
 	if tg3, _ := st.GetTargetByName("private", "adobeaemcloud.com"); tg3.Note != "secret-admin-note" {
 		t.Fatalf("anonymous write changed note: %q", tg3.Note)
 	}
+}
+
+func TestTakenover(t *testing.T) {
+	ts, cl, st := setup(t)
+	resp, err := cl.PostForm(ts.URL+"/setup", url.Values{"username": {"admin"}, "password": {"pass-word-123"}, "password2": {"pass-word-123"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	exec := func(q string) {
+		t.Helper()
+		if _, err := st.W.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE rules SET origin_ts=unixepoch('2020-01-01') WHERE origin_pr=42`)
+	exec(`UPDATE gh_items SET merged=unixepoch('2021-01-01') WHERE number=42`)
+	exec(`UPDATE targets SET rdap_created=unixepoch('2021-01-01 20:00:00'),rdap_source='whois' WHERE name='adobeaemcloud.com'`)
+	check := func(want bool) {
+		t.Helper()
+		res, err := cl.Get(ts.URL + "/takenover?section=private&q=adobe")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		if res.StatusCode != 200 || !strings.Contains(string(b), `href="/takenover"`) {
+			t.Fatal("missing admin page")
+		}
+		for _, value := range []string{"https://github.com/publicsuffix/list/pull/42", "req-user", "merger-user", "Add adobeaemcloud.com", "WHOIS fallback"} {
+			if strings.Contains(string(b), value) != want {
+				t.Fatalf("%q: expected presence %v", value, want)
+			}
+		}
+	}
+	check(false) // Same UTC day as merge, despite earlier origin.
+	exec(`UPDATE targets SET rdap_created=unixepoch('2021-01-02') WHERE name='adobeaemcloud.com'`)
+	check(true)
+	exec(`UPDATE gh_items SET merged=0 WHERE number=42`)
+	check(true) // Fall back to git.
+	exec(`UPDATE targets SET rdap_result='not_found' WHERE name='adobeaemcloud.com'`)
+	check(false) // Stale creation date from a vanished record.
+	exec(`UPDATE targets SET rdap_result='found' WHERE name='adobeaemcloud.com'`)
+	exec(`UPDATE rules SET origin_ts=0 WHERE origin_pr=42`)
+	check(false)
 }
 
 func itoa64(n int64) string { return strconv.FormatInt(n, 10) }
