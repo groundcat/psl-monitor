@@ -494,7 +494,7 @@ type runsData struct {
 	Kinds []string
 }
 
-var allKinds = []string{checker.KindDNSPrivate, checker.KindDNSICANN, checker.KindRDAP, checker.KindTXT, checker.KindSecTxt, checker.KindSecurity, checker.KindPRHist, checker.KindSync, checker.KindRecheck, checker.KindReport}
+var allKinds = []string{checker.KindDNSPrivate, checker.KindDNSICANN, checker.KindDNSSEC, checker.KindRDAP, checker.KindTXT, checker.KindSecTxt, checker.KindSecurity, checker.KindPRHist, checker.KindSync, checker.KindRecheck, checker.KindReport}
 
 func (s *Server) runs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -605,7 +605,7 @@ func (s *Server) runCancel(w http.ResponseWriter, r *http.Request) {
 func (s *Server) runStart(w http.ResponseWriter, r *http.Request) {
 	kind, scope := r.FormValue("kind"), r.FormValue("scope")
 	back := backTo(r, "/workers")
-	valid := map[string]bool{checker.KindDNSPrivate: true, checker.KindDNSICANN: true, checker.KindRDAP: true, checker.KindTXT: true, checker.KindSecTxt: true, checker.KindSecurity: true, checker.KindPRHist: true, checker.KindSync: true}
+	valid := map[string]bool{checker.KindDNSPrivate: true, checker.KindDNSICANN: true, checker.KindDNSSEC: true, checker.KindRDAP: true, checker.KindTXT: true, checker.KindSecTxt: true, checker.KindSecurity: true, checker.KindPRHist: true, checker.KindSync: true}
 	if kind == checker.KindReport {
 		s.reportSend(w, r)
 		return

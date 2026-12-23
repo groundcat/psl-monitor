@@ -32,6 +32,7 @@ const (
 	KindRDAP       = "rdap"        // full RDAP scan (scope: private|icann|all)
 	KindTXT        = "txt"         // _psl TXT compliance scan of private rules
 	KindSecurity   = "security"
+	KindDNSSEC     = "dnssec"
 	KindSecTxt     = "sectxt"  // security.txt scan of private rules added on/after 2026-12-06
 	KindPRHist     = "prhist"  // PR history: PSL git log + GitHub PRs/issues + open-PR analysis (scope: ""|full)
 	KindSync       = "sync"    // PSL download + diff only
@@ -41,6 +42,7 @@ const (
 
 var KindLabels = map[string]string{
 	KindSecurity:   "Security DNS scan",
+	KindDNSSEC:     "DNSSEC scan (private)",
 	KindDNSPrivate: "DNS check (private)", KindDNSICANN: "DNS check (ICANN)", KindRDAP: "RDAP scan",
 	KindTXT: "_psl TXT scan", KindSecTxt: "security.txt scan", KindPRHist: "PR history sync", KindSync: "PSL sync", KindReport: "Email report", KindRecheck: "Re-check",
 }
@@ -205,6 +207,7 @@ var conflicts = map[string][]string{
 	KindTXT:        {KindTXT},
 	KindSecTxt:     {KindSecTxt},
 	KindSecurity:   {KindSecurity},
+	KindDNSSEC:     {KindDNSSEC},
 	KindPRHist:     {KindPRHist},
 	KindSync:       {KindSync},
 	KindReport:     {KindReport},
@@ -416,6 +419,11 @@ func (r *run) exec(ctx context.Context, ids []int64) error {
 			r.logf("warn", "PSL sync failed, continuing with stored list: %v", err)
 		}
 		return r.txtPhase(ctx, nil, false)
+	case KindDNSSEC:
+		if _, err := r.sync(ctx); err != nil {
+			r.logf("warn", "PSL sync failed, using stored targets: %v", err)
+		}
+		return r.dnssecPhase(ctx, securitydns.NewValidator())
 	case KindSecurity:
 		if _, err := r.sync(ctx); err != nil {
 			r.logf("warn", "PSL sync failed, using stored rules: %v", err)

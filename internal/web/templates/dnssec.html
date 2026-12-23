@@ -1,0 +1,38 @@
+{{define "content"}}
+{{$d := .Data}}{{$q := .Q}}{{$statuses := split "secure,insecure,bogus,nxdomain,unknown,unchecked"}}
+<h1>DNSSEC <span class="muted small">Private section</span></h1>
+<p>One row per registrable domain. For example, <code>app.example.co.uk</code> and <code>*.cdn.example.co.uk</code> share the result for <code>example.co.uk</code>.</p>
+<div class="actions">
+  {{if .Admin}}<form method="post" action="/runs/start" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="kind" value="dnssec"><input type="hidden" name="back" value="/dnssec"><button class="primary">Start DNSSEC scan</button></form>{{end}}
+  {{if $d.Last.ID}}Latest scan: <a href="/run/{{$d.Last.ID}}">#{{$d.Last.ID}} · {{$d.Last.Status}}</a> {{ago $d.Last.StartedAt}}{{else}}No scans yet. Results appear as domains are checked.{{end}}
+  <a href="/events?type=dnssec">Status changes</a>
+</div>
+<form class="filters" method="get" action="/dnssec">
+  <label>Domain or entity <input type="search" name="q" value="{{$q.Get "q"}}"></label>
+  <label>Status <select name="status"><option value="">All</option>{{range $statuses}}<option {{if eq . ($q.Get "status")}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <button class="primary">Apply</button><a href="/dnssec">Reset</a>
+</form>
+<div class="actions">
+  <a href="{{query $q "status" "" "page" ""}}">All: {{$d.Total}}</a>
+  {{range $statuses}}<a href="{{query $q "status" . "page" ""}}">{{.}}: {{index $d.Counts .}}</a>{{end}}
+</div>
+<details><summary>How DNSSEC is checked</summary>
+  <p>Cloudflare or Google validates the DNS responses over HTTPS. <b>Secure</b> means the resolver authenticated the domain’s DNSKEY records. <b>Insecure</b> means there is no parent DS record and the delegation resolves without authentication. This does not mean the domain is malicious.</p>
+  <p><b>Bogus</b> means the resolver reported a DNSSEC validation error. <b>nxdomain</b> means it reported the domain does not exist. <b>Unknown</b> means a timeout, an unexplained failure or inconclusive evidence. <b>Unchecked</b> means no scan result is stored. Record counts show zero for an empty answer and a dash when unavailable.</p>
+</details>
+<h2>{{$d.Matches}} registrable domains</h2>
+{{template "pager" (pg $d.Page $d.Pages .Q)}}
+<div class="table-scroll"><table class="compact">
+<tr><th>Domain</th><th>DNSSEC</th><th>ICANN suffix</th><th>Rules</th><th>DS</th><th>DNSKEY</th><th>Resolver</th><th>Checked (UTC)</th></tr>
+{{range $d.Items}}
+<tr>
+  <td class="wrap"><a href="/target/{{.ID}}">{{.Name}}</a>{{if ne .UName .Name}} ({{.UName}}){{end}}<div class="muted small">{{.Entity}}</div></td>
+  <td><b class="st st-{{.Status}}">{{.Status}}</b></td>
+  <td>{{.Suffix}}</td><td class="num"><a href="/target/{{.ID}}#covered-rules">{{.Rules}}</a></td>
+  <td class="num">{{if ge .DS 0}}{{.DS}}{{else}}—{{end}}</td><td class="num">{{if ge .Keys 0}}{{.Keys}}{{else}}—{{end}}</td>
+  <td>{{or .Resolver "—"}}</td><td class="nowrap">{{if .RunID}}<a href="/run/{{.RunID}}">{{datetime .Checked}}</a>{{else}}—{{end}}</td>
+</tr>
+{{else}}<tr><td colspan="8">No matching private domains. <a href="/dnssec">Clear filters</a></td></tr>{{end}}
+</table></div>
+{{template "pager" (pg $d.Page $d.Pages .Q)}}
+{{end}}

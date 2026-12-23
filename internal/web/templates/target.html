@@ -9,6 +9,7 @@
   {{end}}
   <a class="btn" href="https://rdap.org/domain/{{$t.Name}}" rel="noopener noreferrer" target="_blank">rdap.org ↗</a>
   <a class="btn" href="https://github.com/publicsuffix/list/blob/main/public_suffix_list.dat" rel="noopener noreferrer" target="_blank">PSL source ↗</a>
+  {{if eq $t.Section "private"}}<a class="btn" href="/dnssec?q={{$t.Name}}">DNSSEC</a>{{end}}
   <a class="btn" href="/events?q={{$t.Name}}">events</a>
 </div>
 
@@ -90,7 +91,7 @@
 </div>
 </div>
 
-<h2>PSL rules covered ({{len $d.Rules}}) <a class="small" href="/prs?q={{$t.Name}}&inactive=1">PR history →</a></h2>
+<h2 id="covered-rules">PSL rules covered ({{len $d.Rules}}) <a class="small" href="/prs?q={{$t.Name}}&inactive=1">PR history →</a></h2>
 <table class="compact">
   <tr><th>rule</th><th>kind</th><th>line</th><th>entity</th><th>submitter</th>{{if eq $t.Section "private"}}<th>_psl TXT</th><th>record / PR</th><th>checked</th><th>security.txt</th>{{end}}<th>active</th></tr>
   {{range $d.Rules}}

@@ -5,6 +5,9 @@
 .security-scroll caption { text-align:left; margin:8px 0; }
 .security-scroll .st-blocked, .security-scroll .st-review { color:var(--crit); }
 .security-scroll .st-single { color:var(--high); }
+.st-secure { color:var(--ok); }
+.st-bogus { color:var(--crit); }
+.st-insecure { color:var(--med); }
 .security-scroll .st-clean { color:var(--ok); }
 :root {
   --fg: #1d1f21; --muted: #6a6f75; --bg: #fff; --bg2: #f5f6f7; --line: #d8dbde; --link: #0b57d0;

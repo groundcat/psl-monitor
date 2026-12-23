@@ -22,6 +22,7 @@
   <tr><th>job</th><th>what it does</th><th>last run</th><th></th></tr>
   {{template "startrow" (dict_start $.CSRF "dns_private" "" "Daily NS check of private-section registrable domains (ICANN suffix + 1). Auto-confirms anomalies via RDAP." (index $d.LastRuns "dns_private"))}}
   {{template "startrow" (dict_start $.CSRF "dns_icann" "" "NS check of every ICANN-section suffix (detects dropped / re-delegated suffixes)." (index $d.LastRuns "dns_icann"))}}
+  {{template "startrow" (dict_start $.CSRF "dnssec" "" "Check DNSSEC once per registrable domain in the private section." (index $d.LastRuns "dnssec"))}}
   {{template "startrow" (dict_start $.CSRF "security" "" "Compare ICANN and private suffixes across eight security DNS resolvers." (index $d.LastRuns "security"))}}
   {{template "startrow" (dict_start $.CSRF "txt" "" "Query _psl TXT for every private rule; flag non-exempt rules without one." (index $d.LastRuns "txt"))}}
   {{template "startrow" (dict_start $.CSRF "sectxt" "" "Fetch https://&lt;suffix&gt;/.well-known/security.txt for private rules added on/after 2026-12-06; flag missing, invalid or expired files." (index $d.LastRuns "sectxt"))}}

@@ -182,6 +182,19 @@ Targets can be **acknowledged** (hidden from "unacknowledged" until a *new* flag
 annotated, re-checked on demand, or have their current NS **accepted as the new baseline**. All of
 these also work in bulk.
 
+### DNSSEC
+
+The public `/dnssec` page lists active **PRIVATE** targets once per registrable domain
+(ICANN suffix plus one label), including unchecked domains. It shows DS and DNSKEY counts,
+the validating resolver, check time and links to the covered rules and scan. Filter by status,
+domain or entity. Changes appear under Events → `dnssec`.
+
+The weekly scan (02:00 UTC by default) uses Cloudflare DNS over HTTPS and falls back to
+Google for inconclusive responses. **Secure** requires an authenticated DNSKEY answer.
+**Insecure** means no DS and an unauthenticated NS answer. **Bogus** requires an explicit
+DNSSEC validation error from the resolver. NXDOMAIN and inconclusive lookups are separate.
+Admins can start a scan from DNSSEC or Workers and adjust the interval under Schedule.
+
 ### Security DNS
 
 The public **Security** page (`/security`) compares each active ICANN and private rule with

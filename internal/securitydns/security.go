@@ -112,34 +112,50 @@ func (s Scanner) Check(ctx context.Context, name string) Result {
 }
 
 func lookup(ctx context.Context, client *http.Client, url, name string, typ uint16) string {
+	m := exchange(ctx, client, url, name, typ, false)
+	if m == nil {
+		return Unknown
+	}
+	return classify(m, typ)
+}
+
+func exchange(ctx context.Context, client *http.Client, url, name string, typ uint16, dnssec bool) *dns.Msg {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var q dns.Msg
 	q.SetQuestion(dns.Fqdn(name), typ)
 	q.Id = 0
+	if dnssec {
+		q.SetEdns0(1232, true)
+		q.AuthenticatedData = true
+	}
 	wire, err := q.Pack()
 	if err != nil {
-		return Unknown
+		return nil
 	}
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(wire))
 	if err != nil {
-		return Unknown
+		return nil
 	}
 	req.Header.Set("Accept", "application/dns-message")
 	req.Header.Set("Content-Type", "application/dns-message")
 	resp, err := client.Do(req)
 	if err != nil {
-		return Unknown
+		return nil
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return Unknown
+		return nil
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 65536))
 	var m dns.Msg
 	if err != nil || len(body) > 65535 || m.Unpack(body) != nil || !m.Response || m.Truncated || m.Id != q.Id || len(m.Question) != 1 || m.Question[0] != q.Question[0] {
-		return Unknown
+		return nil
 	}
+	return &m
+}
+
+func classify(m *dns.Msg, typ uint16) string {
 	switch m.Rcode {
 	case dns.RcodeNameError, dns.RcodeRefused:
 		return Blocked

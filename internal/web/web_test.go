@@ -221,7 +221,7 @@ func TestPagesRender(t *testing.T) {
 	if r := post("/users", url.Values{"username": {"bob"}, "password": {"bob-password-1"}}); strings.Contains(r.Header.Get("Location"), "err=") {
 		t.Fatalf("create user: %s", r.Header.Get("Location"))
 	}
-	if r := post("/schedule", url.Values{"sched.security.interval": {"7d"}, "sched.dns_private.enabled": {"1"}, "sched.dns_private.interval": {"1d"}, "sched.dns_private.at": {"02:30"},
+	if r := post("/schedule", url.Values{"sched.dnssec.interval": {"7d"}, "sched.security.interval": {"7d"}, "sched.dns_private.enabled": {"1"}, "sched.dns_private.interval": {"1d"}, "sched.dns_private.at": {"02:30"},
 		"sched.dns_icann.interval": {"1w"}, "sched.txt.interval": {"7d"}, "sched.sectxt.interval": {"7d"}, "sched.prhist.interval": {"1h"}, "sched.rdap_private.interval": {"30d"}, "sched.rdap_icann.interval": {"90d"}, "sched.report.interval": {"7d"}}); strings.Contains(r.Header.Get("Location"), "err=") {
 		t.Fatalf("schedule: %s", r.Header.Get("Location"))
 	}
@@ -249,7 +249,7 @@ func TestPagesRender(t *testing.T) {
 
 	// anonymous: read-only views are public, without admin data or controls
 	anon := &http.Client{CheckRedirect: cl.CheckRedirect}
-	publicPages := []string{"/security", "/security?domain=adobeaemcloud.com", "/", "/targets", "/targets?section=private", "/search?q=adobe", "/security-txt", "/prs", "/prs/open", "/pr/43", "/prs.csv", "/target/" + itoa64(tg.ID), "/rules", "/txt",
+	publicPages := []string{"/dnssec", "/dnssec?status=unchecked&page=2", "/security", "/security?domain=adobeaemcloud.com", "/", "/targets", "/targets?section=private", "/search?q=adobe", "/security-txt", "/prs", "/prs/open", "/pr/43", "/prs.csv", "/target/" + itoa64(tg.ID), "/rules", "/txt",
 		"/events", "/snapshots", "/runs", "/run/1", "/run/2/diff", "/workers.json", "/help", "/targets.csv", "/targets.txt"}
 	for _, p := range publicPages {
 		resp, err := anon.Get(ts.URL + p)
