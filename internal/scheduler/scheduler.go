@@ -29,6 +29,7 @@ type Job struct {
 
 // Jobs lists all scheduled jobs.
 var Jobs = []Job{
+	{Key: "sched.security", Kind: checker.KindSecurity, Label: "Security DNS scan", DefEnabled: true, DefInterval: 7 * 24 * time.Hour, DefAt: "01:00"},
 	{Key: "sched.dns_private", Kind: checker.KindDNSPrivate, Label: "Private section NS check", DefEnabled: true, DefInterval: 24 * time.Hour, DefAt: "03:00"},
 	{Key: "sched.dns_icann", Kind: checker.KindDNSICANN, Label: "ICANN section NS check", DefEnabled: true, DefInterval: 7 * 24 * time.Hour, DefAt: "04:00"},
 	{Key: "sched.txt", Kind: checker.KindTXT, Label: "_psl TXT compliance scan", DefEnabled: true, DefInterval: 7 * 24 * time.Hour, DefAt: "05:00"},

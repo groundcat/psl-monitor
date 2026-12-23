@@ -26,6 +26,7 @@ import (
 	"psl-monitor/internal/psl"
 	"psl-monitor/internal/rdap"
 	"psl-monitor/internal/scheduler"
+	"psl-monitor/internal/securitydns"
 	"psl-monitor/internal/store"
 )
 
@@ -91,6 +92,9 @@ func setup(t *testing.T) (*httptest.Server, *http.Client, *store.Store) {
 	st.SaveSizes(context.Background(), map[string]store.CommitSize{"abcdef1234567890": {Total: 10603, ICANN: 6953, Private: 3650}, "0000old": {Total: 4290, ICANN: -1, Private: -1}})
 	st.RefreshRuleOrigins(context.Background())
 	st.SaveOpenPR(context.Background(), 43, "fedcba", "abcdef", "", []store.PRRule{{Rule: "x.adobeaemcloud.com", Name: "x.adobeaemcloud.com", Reg: "adobeaemcloud.com", Section: "private", Change: "added"}})
+	if err := st.SaveSecurity(context.Background(), runID, "adobeaemcloud.com", securitydns.Result{Query: "NS", Verdicts: map[string]string{"Quad9": "blocked", "SWITCH": "blocked", "Cloudflare": "clean", "ControlD": "unknown"}}); err != nil {
+		t.Fatal(err)
+	}
 	st.Log(runID, "info", "hello")
 	st.Log(runID, "warn", "careful")
 	st.FinishRun(runID, "ok", "summary", 1)
@@ -217,7 +221,7 @@ func TestPagesRender(t *testing.T) {
 	if r := post("/users", url.Values{"username": {"bob"}, "password": {"bob-password-1"}}); strings.Contains(r.Header.Get("Location"), "err=") {
 		t.Fatalf("create user: %s", r.Header.Get("Location"))
 	}
-	if r := post("/schedule", url.Values{"sched.dns_private.enabled": {"1"}, "sched.dns_private.interval": {"1d"}, "sched.dns_private.at": {"02:30"},
+	if r := post("/schedule", url.Values{"sched.security.interval": {"7d"}, "sched.dns_private.enabled": {"1"}, "sched.dns_private.interval": {"1d"}, "sched.dns_private.at": {"02:30"},
 		"sched.dns_icann.interval": {"1w"}, "sched.txt.interval": {"7d"}, "sched.sectxt.interval": {"7d"}, "sched.prhist.interval": {"1h"}, "sched.rdap_private.interval": {"30d"}, "sched.rdap_icann.interval": {"90d"}, "sched.report.interval": {"7d"}}); strings.Contains(r.Header.Get("Location"), "err=") {
 		t.Fatalf("schedule: %s", r.Header.Get("Location"))
 	}
@@ -245,7 +249,7 @@ func TestPagesRender(t *testing.T) {
 
 	// anonymous: read-only views are public, without admin data or controls
 	anon := &http.Client{CheckRedirect: cl.CheckRedirect}
-	publicPages := []string{"/", "/targets", "/targets?section=private", "/search?q=adobe", "/security-txt", "/prs", "/prs/open", "/pr/43", "/prs.csv", "/target/" + itoa64(tg.ID), "/rules", "/txt",
+	publicPages := []string{"/security", "/security?domain=adobeaemcloud.com", "/", "/targets", "/targets?section=private", "/search?q=adobe", "/security-txt", "/prs", "/prs/open", "/pr/43", "/prs.csv", "/target/" + itoa64(tg.ID), "/rules", "/txt",
 		"/events", "/snapshots", "/runs", "/run/1", "/run/2/diff", "/workers.json", "/help", "/targets.csv", "/targets.txt"}
 	for _, p := range publicPages {
 		resp, err := anon.Get(ts.URL + p)
@@ -261,6 +265,26 @@ func TestPagesRender(t *testing.T) {
 			if strings.Contains(string(body), leak) {
 				t.Errorf("anon %s: page contains %q", p, leak)
 			}
+		}
+	}
+	for _, test := range []struct {
+		path string
+		want bool
+	}{
+		{"/security?section=private&resolver=Quad9&status=review", true},
+		{"/security?resolver=Cloudflare&result=clean", true},
+		{"/security?resolver=ControlD&result=clean", false},
+		{"/security?min=3", false},
+		{"/security?domain=adobeaemcloud.com", true},
+	} {
+		res, err := anon.Get(ts.URL + test.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 || strings.Contains(string(data), `href="https://github.com/publicsuffix/list/pull/42"`) != test.want || strings.Contains(string(data), "2/8") != test.want {
+			t.Errorf("security result %s: expected fixture=%v", test.path, test.want)
 		}
 	}
 	// notes must not be searchable anonymously

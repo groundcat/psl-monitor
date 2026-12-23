@@ -209,6 +209,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	public("GET /rules", s.rules)
 	public("GET /txt", s.txtPage)
 	public("GET /security-txt", s.secTxtPage)
+	public("GET /security", s.security)
 	public("GET /prs", s.prs)
 	public("GET /prs.csv", s.prsExport)
 	public("GET /prs/open", s.openPRs)

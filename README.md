@@ -182,6 +182,29 @@ Targets can be **acknowledged** (hidden from "unacknowledged" until a *new* flag
 annotated, re-checked on demand, or have their current NS **accepted as the new baseline**. All of
 these also work in bulk.
 
+### Security DNS
+
+The public **Security** page (`/security`) compares each active ICANN and private rule with
+eight security filters over DNS over HTTPS: Quad9, ControlD, Cloudflare, CleanBrowsing,
+CIRA Canadian Shield, DNS4EU, SWITCH and CERT-EE. The dashboard bars link to each resolver's
+blocked names. Select a domain for its last 100 scans, or follow the target and PR links for
+monitoring results and provenance. The page counts distinct ASCII names: `*.foo.example`
+and `foo.example` share one check. It does not check contact addresses in comments.
+
+Following [PSL PR #3875](https://github.com/publicsuffix/list/pull/3875), first establish that
+Google or unfiltered Cloudflare returns a usable NS answer. For names without their own NS
+records, the monitor also tries A and AAAA. It checks the same record type at each provider.
+Two negative responses (NXDOMAIN, REFUSED, no usable answer or a sinkhole address) count as
+a block only if that resolver answers `example.com` normally. Two or more blocks mean **review**,
+one means **single**. DNS failures, timeouts and failed controls are **unknown**. Names without
+a positive baseline are skipped or marked unknown, outside the per-provider counts. A clean
+domain has eight positive answers. These observations indicate filtering, not a malware verdict.
+
+Admins can start a scan from Security or Workers and adjust the weekly schedule (01:00 UTC)
+in Schedule. The scanner checks four names concurrently, limiting each endpoint to five queries
+per second. Each completed domain updates the public view independently; see the timestamp
+for freshness during a partial scan. The history retention setting applies to these results.
+
 ### PR page (history of every rule)
 
 The **PR** page lists every PSL rule, one row per rule, with the change that added it: PR #, requestor,

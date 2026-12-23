@@ -147,6 +147,11 @@ CREATE TABLE IF NOT EXISTS rules (
 	UNIQUE(section, raw)
 );
 CREATE INDEX IF NOT EXISTS idx_rules_target ON rules(target_id);
+CREATE TABLE IF NOT EXISTS security_checks (
+ name TEXT NOT NULL, run_id INTEGER NOT NULL, checked INTEGER NOT NULL,
+ query_type TEXT NOT NULL, verdicts TEXT NOT NULL,
+ PRIMARY KEY(name,run_id)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS runs (
 	id INTEGER PRIMARY KEY,
 	kind TEXT NOT NULL,
@@ -532,6 +537,7 @@ func (s *Store) Prune(days int) (int64, error) {
 	var n int64
 	err := s.Tx(context.Background(), func(tx *sql.Tx) error {
 		for _, q := range []string{
+			`DELETE FROM security_checks WHERE run_id IN (SELECT id FROM runs WHERE started_at<?)`,
 			`DELETE FROM run_results WHERE run_id IN (SELECT id FROM runs WHERE started_at<?)`,
 			`DELETE FROM run_logs WHERE run_id IN (SELECT id FROM runs WHERE started_at<?)`,
 			`DELETE FROM runs WHERE started_at<?`,

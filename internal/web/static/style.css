@@ -1,3 +1,11 @@
+.resolver-bar { display:grid; grid-template-columns: 1.6fr 1fr 4ch; align-items:center; gap:8px; padding:4px 0; }
+.resolver-bar meter { width:100%; min-width:0; }
+.resolver-bar b { text-align:right; }
+.table-scroll, .security-scroll { overflow-x:auto; }
+.security-scroll caption { text-align:left; margin:8px 0; }
+.security-scroll .st-blocked, .security-scroll .st-review { color:var(--crit); }
+.security-scroll .st-single { color:var(--high); }
+.security-scroll .st-clean { color:var(--ok); }
 :root {
   --fg: #1d1f21; --muted: #6a6f75; --bg: #fff; --bg2: #f5f6f7; --line: #d8dbde; --link: #0b57d0;
   --crit: #b00020; --crit-bg: #fde7ea; --high: #c44d00; --high-bg: #fff0e3; --med: #8a6d00; --med-bg: #fff8d6;

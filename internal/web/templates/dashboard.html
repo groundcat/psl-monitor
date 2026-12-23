@@ -7,6 +7,17 @@
 
 <div class="grid">
 {{template "sizechart" $d.Size}}
+{{with $d.Security}}
+<div class="box">
+  <h3><a href="/security">Security</a> · DNS blocks</h3>
+  <p><a href="/security?status=review"><b>{{index .Counts "review"}}</b> by 2+ resolvers</a> · <a href="/security?status=single">{{index .Counts "single"}} by one</a></p>
+  {{range .Providers}}
+  <a class="resolver-bar" href="/security?resolver={{.Name}}&result=blocked"><span>{{.Name}}</span><meter min="0" max="{{$d.Security.Peak}}" value="{{.Blocked}}" aria-label="{{.Name}} blocked domains"></meter><b>{{.Blocked}}</b></a>
+  {{end}}
+  <p class="small">{{index .Counts "clean"}} clean · {{index .Counts "unknown"}} inconclusive · {{index .Counts "skipped"}} skipped · {{index .Counts "unchecked"}} unchecked</p>
+  <a href="/security">All {{.Total}} domains →</a>
+</div>
+{{end}}
 {{range $sec := $d.Sections}}
   <div class="box">
     <h3>{{if eq $sec "private"}}Private section{{else}}ICANN section{{end}} — {{index $d.Counts.BySection $sec}} targets</h3>
@@ -69,13 +80,13 @@
 </div>
 
 <h2>Top unacknowledged (high / critical)</h2>
-{{template "targettable" (dict_targets $d.Top $.CSRF false "")}}
+<div class="table-scroll">{{template "targettable" (dict_targets $d.Top $.CSRF false "")}}</div>
 <p><a href="/targets?minsev=4&unacked=1">all high/critical unacknowledged →</a></p>
 
 <h2>Recent events</h2>
-{{template "eventtable" $d.Events}}
+<div class="table-scroll">{{template "eventtable" $d.Events}}</div>
 <p><a href="/events">all events →</a></p>
 
 <h2>Recent runs</h2>
-{{template "runtable" $d.LastRuns}}
+<div class="table-scroll">{{template "runtable" $d.LastRuns}}</div>
 {{end}}

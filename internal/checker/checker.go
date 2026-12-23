@@ -20,6 +20,7 @@ import (
 	"psl-monitor/internal/dnscheck"
 	"psl-monitor/internal/psl"
 	"psl-monitor/internal/rdap"
+	"psl-monitor/internal/securitydns"
 	"psl-monitor/internal/store"
 	"psl-monitor/internal/whoisfb"
 )
@@ -30,14 +31,16 @@ const (
 	KindDNSICANN   = "dns_icann"   // weekly NS check of ICANN suffixes
 	KindRDAP       = "rdap"        // full RDAP scan (scope: private|icann|all)
 	KindTXT        = "txt"         // _psl TXT compliance scan of private rules
-	KindSecTxt     = "sectxt"      // security.txt scan of private rules added on/after 2026-12-06
-	KindPRHist     = "prhist"      // PR history: PSL git log + GitHub PRs/issues + open-PR analysis (scope: ""|full)
-	KindSync       = "sync"        // PSL download + diff only
-	KindReport     = "report"      // weekly email report
-	KindRecheck    = "recheck"     // ad-hoc check of selected targets
+	KindSecurity   = "security"
+	KindSecTxt     = "sectxt"  // security.txt scan of private rules added on/after 2026-12-06
+	KindPRHist     = "prhist"  // PR history: PSL git log + GitHub PRs/issues + open-PR analysis (scope: ""|full)
+	KindSync       = "sync"    // PSL download + diff only
+	KindReport     = "report"  // weekly email report
+	KindRecheck    = "recheck" // ad-hoc check of selected targets
 )
 
 var KindLabels = map[string]string{
+	KindSecurity:   "Security DNS scan",
 	KindDNSPrivate: "DNS check (private)", KindDNSICANN: "DNS check (ICANN)", KindRDAP: "RDAP scan",
 	KindTXT: "_psl TXT scan", KindSecTxt: "security.txt scan", KindPRHist: "PR history sync", KindSync: "PSL sync", KindReport: "Email report", KindRecheck: "Re-check",
 }
@@ -201,6 +204,7 @@ var conflicts = map[string][]string{
 	KindRDAP:       {KindRDAP},
 	KindTXT:        {KindTXT},
 	KindSecTxt:     {KindSecTxt},
+	KindSecurity:   {KindSecurity},
 	KindPRHist:     {KindPRHist},
 	KindSync:       {KindSync},
 	KindReport:     {KindReport},
@@ -412,6 +416,58 @@ func (r *run) exec(ctx context.Context, ids []int64) error {
 			r.logf("warn", "PSL sync failed, continuing with stored list: %v", err)
 		}
 		return r.txtPhase(ctx, nil, false)
+	case KindSecurity:
+		if _, err := r.sync(ctx); err != nil {
+			r.logf("warn", "PSL sync failed, using stored rules: %v", err)
+		}
+		names, err := r.c.Store.SecurityNames(ctx)
+		if err != nil {
+			return err
+		}
+		if len(names) == 0 {
+			return fmt.Errorf("no PSL rules to check")
+		}
+		r.phase("comparing security DNS resolvers")
+		r.beginPhase(len(names), false)
+		scanner := securitydns.New()
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		var once sync.Once
+		var failure error
+		dnscheck.Runner(ctx, 4, names, func(ctx context.Context, name string) {
+			res := scanner.Check(ctx, name)
+			if ctx.Err() != nil {
+				return
+			}
+			if err := r.c.Store.SaveSecurity(ctx, r.id, name, res); err != nil {
+				once.Do(func() { failure = err; cancel() })
+				return
+			}
+			blocked, unknown := 0, res.Query == securitydns.Unknown
+			for _, v := range res.Verdicts {
+				if v == securitydns.Blocked {
+					blocked++
+				}
+				if v == securitydns.Unknown {
+					unknown = true
+				}
+			}
+			if unknown {
+				r.rs.errs.Add(1)
+			}
+			if blocked >= 2 {
+				r.stat("review", 1)
+			} else if blocked == 1 {
+				r.stat("single", 1)
+			} else if res.Query == securitydns.Skipped {
+				r.stat("skipped", 1)
+			}
+			r.rs.done.Add(1)
+		})
+		if failure != nil {
+			return failure
+		}
+		return ctx.Err()
 	case KindSecTxt:
 		if _, err := r.sync(ctx); err != nil {
 			r.logf("warn", "PSL sync failed, continuing with stored list: %v", err)

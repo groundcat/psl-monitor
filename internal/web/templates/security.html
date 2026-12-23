@@ -1,0 +1,54 @@
+{{define "content"}}
+{{$d := .Data}}{{$q := .Q}}
+<h1>Security · {{if $d.Domain}}{{$d.Domain}}{{else}}DNS filtering{{end}}</h1>
+{{if $d.Domain}}
+<p><a href="/security">← All domains</a></p>
+{{else}}
+<p>Review domains blocked by two or more resolvers. A block is a signal for review, not proof of abuse. <a href="https://github.com/publicsuffix/list/pull/3875">PSL PR #3875 ↗</a></p>
+<div class="actions">
+{{if .Admin}}<form method="post" action="/runs/start"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="kind" value="security"><input type="hidden" name="back" value="/security"><button class="primary">Start security scan</button></form>{{end}}
+{{if $d.Last.ID}}Latest scan: <a href="/run/{{$d.Last.ID}}">#{{$d.Last.ID}} · {{$d.Last.Status}}</a> {{ago $d.Last.StartedAt}}{{else}}No scans yet. Results appear here as the first scan runs.{{end}}
+</div>
+<div class="security-scroll"><table class="compact">
+<caption>Latest results · {{$d.Total}} domains in {{or ($q.Get "section") "both sections"}}</caption>
+<tr><th>Resolver</th><th>Blocked</th><th>Clean</th><th>Unknown</th></tr>
+{{range $d.Providers}}<tr><th scope="row">{{.Name}}</th>
+<td><a href="{{query $q "resolver" .Name "result" "blocked" "status" "" "min" "" "q" "" "page" ""}}">{{.Blocked}}</a></td>
+<td><a href="{{query $q "resolver" .Name "result" "clean" "status" "" "min" "" "q" "" "page" ""}}">{{.Clean}}</a></td>
+<td><a href="{{query $q "resolver" .Name "result" "unknown" "status" "" "min" "" "q" "" "page" ""}}">{{.Unknown}}</a></td></tr>{{end}}
+</table></div>
+<div class="actions">{{range $k := (split "review,single,clean,unknown,skipped,unchecked")}}<a href="/security?section={{$q.Get "section"}}&status={{$k}}">{{$k}}: {{index $d.Counts $k}}</a>{{end}}</div>
+<form class="filters" method="get" action="/security">
+<label>Domain <input type="search" name="q" value="{{$q.Get "q"}}"></label>
+<label>Section <select name="section"><option value="">Both</option>{{range (split "private,icann")}}<option {{if eq . ($q.Get "section")}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label>Domain status <select name="status"><option value="">Any</option>{{range (split "review,single,clean,unknown,skipped,unchecked")}}<option {{if eq . ($q.Get "status")}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label>Minimum blocks <input type="number" name="min" min="0" max="{{len $d.Providers}}" value="{{$q.Get "min"}}"></label>
+<label>Resolver <select name="resolver"><option value="">All</option>{{range $d.Providers}}<option {{if eq .Name ($q.Get "resolver")}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>Selected resolver’s result <select name="result">{{range (split "blocked,clean,unknown")}}<option {{if eq . ($q.Get "result")}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+<button class="primary">Apply</button><a href="/security">Reset</a>
+</form>
+<h2>{{$d.Matches}} domains · most blocks first</h2>
+{{end}}
+{{template "pager" (pg $d.Page $d.Pages .Q)}}
+<div class="security-scroll"><table class="compact">
+<tr><th>Domain history</th><th>Section · target · PR</th><th>Blocks</th><th>Blocked by</th><th>Clean</th><th>Unknown</th><th>Checked (UTC)</th></tr>
+{{range $d.Items}}<tr>
+<td class="wrap"><a href="/security?domain={{.Name}}">{{.Name}}</a></td>
+<td>{{range .Rules}}<div>{{.Section}} · <a href="/target/{{.Target}}">{{.Raw}}</a> {{if .PR}}<a href="/pr/{{.PR}}">#{{.PR}}</a> <a href="{{ghurl .PR}}">GitHub ↗</a>{{else}}<a href="/prs?q=%3D{{.Raw}}">Origin</a>{{end}}</div>{{end}}</td>
+<td>{{if .Verdicts}}<b>{{len .Blocked}}/{{len $d.Providers}}</b>{{end}} <span class="st st-{{.Status}}">{{.Status}}</span></td>
+<td>{{join .Blocked ", "}}</td><td>{{join .Clean ", "}}</td><td>{{if eq .Query "unknown"}}Baseline unavailable{{else}}{{join .Unknown ", "}}{{end}}</td>
+<td class="nowrap">{{datetime .Checked}}</td></tr>
+{{else}}<tr><td colspan="7">No matching domains. <a href="/security">Clear filters</a></td></tr>{{end}}
+</table></div>
+{{template "pager" (pg $d.Page $d.Pages .Q)}}
+{{if $d.Domain}}
+<h2>Resolver history · latest 100 scans</h2>
+<div class="security-scroll"><table class="compact"><tr><th>Scan (UTC)</th><th>Query</th><th>Blocks</th>{{range $d.Providers}}<th>{{.Name}}</th>{{end}}</tr>
+{{range $c:=$d.History}}<tr><td class="nowrap"><a href="/run/{{.RunID}}">{{datetime .Checked}}</a></td><td>{{.Query}}</td><td>{{if .Verdicts}}{{len .Blocked}}{{else}}—{{end}}</td>
+{{range $d.Providers}}{{$v:=index $c.Verdicts .Name}}<td class="st-{{$v}}">{{or $v "—"}}</td>{{end}}</tr>{{else}}<tr><td colspan="11">Awaiting the first check.</td></tr>{{end}}</table></div>
+{{end}}
+<details><summary>How to read the results and resolver endpoints</summary>
+<p>We query each distinct PSL name, stripping wildcard and exception markers. An ordinary Cloudflare or Google response establishes a baseline using NS, then A or AAAA if needed. Skipped means no usable baseline record. Unknown means a lookup failed or was inconclusive.</p>
+<p>Two negative answers and a successful check of example.com count as one block. Single means one provider blocked the name. Review means at least two did. Clean means all eight returned usable answers. Resolver counts exclude names without a baseline.</p>
+{{range $d.Providers}}<div class="wrap">{{.Name}}: {{.URL}}</div>{{end}}</details>
+{{end}}
