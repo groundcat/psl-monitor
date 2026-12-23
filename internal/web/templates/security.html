@@ -31,14 +31,15 @@
 {{end}}
 {{template "pager" (pg $d.Page $d.Pages .Q)}}
 <div class="security-scroll"><table class="compact">
-<tr><th>Domain history</th><th>Section · target · PR</th><th>Blocks</th><th>Blocked by</th><th>Clean</th><th>Unknown</th><th>Checked (UTC)</th></tr>
+<tr><th>Domain history</th><th>Section · target · PR</th><th><a href="/security-txt">security.txt</a></th><th>Blocks</th><th>Blocked by</th><th>Clean</th><th>Unknown</th><th>DNS checked (UTC)</th></tr>
 {{range $d.Items}}<tr>
 <td class="wrap"><a href="/security?domain={{.Name}}">{{.Name}}</a></td>
 <td>{{range .Rules}}<div>{{.Section}} · <a href="/target/{{.Target}}">{{.Raw}}</a> {{if .PR}}<a href="/pr/{{.PR}}">#{{.PR}}</a> <a href="{{ghurl .PR}}">GitHub ↗</a>{{else}}<a href="/prs?q=%3D{{.Raw}}">Origin</a>{{end}}</div>{{end}}</td>
+<td>{{$multiple := gt (len .Rules) 1}}{{range .Rules}}<div>{{if $multiple}}{{.Raw}}: {{end}}{{template "sectag" .}}</div>{{end}}</td>
 <td>{{if .Verdicts}}<b>{{len .Blocked}}/{{len $d.Providers}}</b>{{end}} <span class="st st-{{.Status}}">{{.Status}}</span></td>
 <td>{{join .Blocked ", "}}</td><td>{{join .Clean ", "}}</td><td>{{if eq .Query "unknown"}}Baseline unavailable{{else}}{{join .Unknown ", "}}{{end}}</td>
 <td class="nowrap">{{datetime .Checked}}</td></tr>
-{{else}}<tr><td colspan="7">No matching domains. <a href="/security">Clear filters</a></td></tr>{{end}}
+{{else}}<tr><td colspan="8">No matching domains. <a href="/security">Clear filters</a></td></tr>{{end}}
 </table></div>
 {{template "pager" (pg $d.Page $d.Pages .Q)}}
 {{if $d.Domain}}

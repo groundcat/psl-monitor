@@ -267,6 +267,10 @@ func TestPagesRender(t *testing.T) {
 			}
 		}
 	}
+	// The file scan can change independently of the cached DNS verdicts.
+	if _, err := st.W.Exec(`UPDATE rules SET sec_required=1, sec_status='expired', sec_detail='expired on 2026-01-01' WHERE raw='adobeaemcloud.com'`); err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		path string
 		want bool
@@ -285,6 +289,9 @@ func TestPagesRender(t *testing.T) {
 		res.Body.Close()
 		if res.StatusCode != 200 || strings.Contains(string(data), `href="https://github.com/publicsuffix/list/pull/42"`) != test.want || strings.Contains(string(data), "2/8") != test.want {
 			t.Errorf("security result %s: expected fixture=%v", test.path, test.want)
+		}
+		if strings.Contains(string(data), `title="expired on 2026-01-01">expired</a>`) != test.want {
+			t.Errorf("security.txt status on %s: expected fixture=%v", test.path, test.want)
 		}
 	}
 	// notes must not be searchable anonymously

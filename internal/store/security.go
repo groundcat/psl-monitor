@@ -84,15 +84,17 @@ type SecurityDomain struct {
 	SecurityCheck
 }
 type SecurityRule struct {
-	Raw, Section string
-	Target       int64
-	PR           int
+	Name, Raw, Section   string
+	SecRequired          bool
+	SecStatus, SecDetail string
+	Target               int64
+	PR                   int
 }
 
 // Latest observation per distinct DNS name. Wildcard and literal rules may
 // share a lookup but retain their own provenance and target links.
 func (s *Store) SecurityDomains(ctx context.Context, section string) ([]SecurityDomain, error) {
-	rows, err := s.R.QueryContext(ctx, `SELECT r.name,r.raw,r.section,r.target_id,r.origin_pr,
+	rows, err := s.R.QueryContext(ctx, `SELECT r.name,r.raw,r.section,r.target_id,r.origin_pr,r.sec_required,r.sec_status,r.sec_detail,
  COALESCE(c.run_id,0),COALESCE(c.checked,0),COALESCE(c.query_type,''),COALESCE(c.verdicts,'')
  FROM rules r LEFT JOIN security_checks c ON c.name=r.name AND c.run_id=(SELECT MAX(run_id) FROM security_checks WHERE name=r.name)
  WHERE r.active=1 AND (?='' OR r.section=?) ORDER BY r.name,r.raw`, section, section)
@@ -106,9 +108,10 @@ func (s *Store) SecurityDomains(ctx context.Context, section string) ([]Security
 		var rule SecurityRule
 		var ts int64
 		var raw string
-		if err := rows.Scan(&d.Name, &rule.Raw, &rule.Section, &rule.Target, &rule.PR, &d.RunID, &ts, &d.Query, &raw); err != nil {
+		if err := rows.Scan(&d.Name, &rule.Raw, &rule.Section, &rule.Target, &rule.PR, &rule.SecRequired, &rule.SecStatus, &rule.SecDetail, &d.RunID, &ts, &d.Query, &raw); err != nil {
 			return nil, err
 		}
+		rule.Name = d.Name
 		if len(out) == 0 || out[len(out)-1].Name != d.Name {
 			if err := d.decode(ts, raw); err != nil {
 				return nil, err
