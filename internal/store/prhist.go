@@ -594,7 +594,8 @@ func (s *Store) TakeoverCandidates(ctx context.Context, section, search string) 
 	rows, err := s.R.QueryContext(ctx, `SELECT r.raw,r.section,r.entity,t.id,t.name,t.rdap_created,t.rdap_checked_at,t.rdap_source,t.rdap_registrar,
 		r.origin_hash,r.origin_ts,r.origin_pr,r.origin_bug,r.origin_subject,r.origin_author,
 		COALESCE(g.title,''),COALESCE(g.author,''),COALESCE(g.created,0),COALESCE(g.merged,0),COALESCE(g.merged_by,''),COALESCE(g.labels,''),`+gap+
-		prFrom+` WHERE `+where+` AND t.active=1 AND t.rdap_result='found' AND t.rdap_created>0
+		prFrom+` WHERE `+where+` AND t.active=1 AND instr(t.name,'.')>0
+		AND t.rdap_result='found' AND t.rdap_created>0
 		AND (`+mergeTS+`)>0 AND `+gap+`>0 ORDER BY t.rdap_created DESC,t.name,r.id`, args...)
 	if err != nil {
 		return nil, err

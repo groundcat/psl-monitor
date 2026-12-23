@@ -331,6 +331,13 @@ func TestTakenover(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Identical dates should qualify a second-level suffix, but never a TLD.
+	exec(`UPDATE rules SET origin_ts=unixepoch('2020-01-01'), origin_pr=0 WHERE section='icann' AND raw IN ('visa','com.ar')`)
+	exec(`UPDATE targets SET rdap_result='found', rdap_created=unixepoch('2021-01-01') WHERE section='icann' AND name IN ('visa','com.ar')`)
+	rows, err := st.TakeoverCandidates(context.Background(), "icann", "")
+	if err != nil || len(rows) != 1 || rows[0].TargetName != "com.ar" {
+		t.Fatalf("expected only com.ar, got %+v, err=%v", rows, err)
+	}
 	exec(`UPDATE rules SET origin_ts=unixepoch('2020-01-01') WHERE origin_pr=42`)
 	exec(`UPDATE gh_items SET merged=unixepoch('2021-01-01') WHERE number=42`)
 	exec(`UPDATE targets SET rdap_created=unixepoch('2021-01-01 20:00:00'),rdap_source='whois' WHERE name='adobeaemcloud.com'`)
