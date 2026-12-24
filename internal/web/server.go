@@ -23,6 +23,7 @@ import (
 	"psl-monitor/internal/analyze"
 	"psl-monitor/internal/checker"
 	"psl-monitor/internal/config"
+	"psl-monitor/internal/publicmcp"
 	"psl-monitor/internal/scheduler"
 	"psl-monitor/internal/store"
 )
@@ -182,6 +183,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	}
 	s.loginFail = map[string][]time.Time{}
 	mux := http.NewServeMux()
+	mux.Handle("POST /mcp", publicmcp.Handler(s.St.R, s.clientIP))
 	static, _ := fs.Sub(assets, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(http.FileServer(http.FS(static)))))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

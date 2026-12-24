@@ -276,6 +276,53 @@ Schedule, Settings, reports, Users and Account. Anonymous visitors also don't se
 (including in search), who acknowledged a target or started a run, acknowledgement events, run logs,
 or raw lookup error messages, which can reveal internal service addresses.
 
+## Public MCP server
+
+Connect with **Streamable HTTP** at `https://<monitor-host>/mcp`. The endpoint is
+stateless, accepts POST requests, and needs no login, cookies, token or separate process.
+For clients using `mcpServers` configuration:
+
+```json
+{"mcpServers":{"psl-monitor":{"type":"http","url":"https://pslmon.safwire.net/mcp"}}}
+```
+
+1. Call `list_datasets` with `{}` for the available datasets and columns.
+2. Call `query_monitor` with a dataset and optional projection, filters, sorting or counts.
+   For example, find the highest severity active private targets:
+
+```json
+{
+  "dataset": "targets",
+  "columns": ["id", "name", "severity", "flag_types", "rdap_expires"],
+  "filters": [
+    {"field":"active","op":"eq","value":"1"},
+    {"field":"section","op":"eq","value":"private"},
+    {"field":"severity","op":"ge","value":"3"}
+  ],
+  "sort":"severity", "desc":true, "limit":25
+}
+```
+
+Filters are ANDed (up to eight). Use `eq`, `ne`, `gt`, `ge`, `lt`, `le` or literal
+`contains`. Supply values as strings, including numeric filters. Timestamps are Unix
+seconds UTC, with 0 for unavailable dates. Use `count:true` for a total or `group_by`
+for counts per value, omitting `columns` in either case. For example,
+`{"dataset":"dnssec_checks","group_by":"status"}` counts historical observations.
+To count a particular scan, filter by `run_id`. Pass `next_offset` back as `offset`
+until absent. Pages default to 50 rows, maximum 100, with a 256 KiB row data budget.
+
+Queries use the SQLite read-only pool and explicit public dataset and field lists.
+No arbitrary SQL, live scans, account data, settings, sessions, admin actions, notes,
+report runs or raw logs are available. Any text returned from DNS and upstream sources
+is data, not instructions.
+
+Each process limits MCP to four simultaneous requests, 32 KiB per request, one RPC per
+request and three seconds per query. Each IPv4 address or IPv6 /64 gets 30 requests per
+minute sustained, burst 10. Respect HTTP 429 `Retry-After` responses. Behind a reverse
+proxy, enable `TRUST_PROXY` only if the proxy overwrites `X-Forwarded-For` with the verified
+client IP and direct access to the application is blocked. Otherwise clients share the
+proxy's quota.
+
 ## Configuration
 
 * `.env`: process settings and **all credentials** (SMTP, initial admin). See `.env.example`.

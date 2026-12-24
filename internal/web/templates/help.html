@@ -31,6 +31,11 @@
   {{range (index .Data "Flags")}}<tr><td><a href="/targets?flag={{.Type}}">{{.Type}}</a></td><td>{{.Help}}</td></tr>{{end}}
 </table>
 
+<h2 id="mcp">Public MCP access</h2>
+<p>Connect an MCP client using Streamable HTTP at <code>/mcp</code> on this site. No login or API key is needed. Call <code>list_datasets</code> to discover public fields, then <code>query_monitor</code> to search cached results. For example, count active targets by DNS state:</p>
+<pre class="log">{"dataset":"targets","filters":[{"field":"active","op":"eq","value":"1"}],"group_by":"dns_state"}</pre>
+<p>Up to 100 rows per page. Pass <code>next_offset</code> as <code>offset</code> for the next page. The rate limit is 30 requests per minute per client address, with bursts of up to 10. If you receive HTTP 429, wait for the time specified in <code>Retry-After</code>.</p>
+
 <h2>Search syntax</h2>
 <p><code>edu.pl</code> substring (name, unicode name, entity, note) · <code>=edu.pl</code> exact name · <code>*.edu.pl</code> ends with <code>.edu.pl</code>. Combine with the filters in <a href="/search">advanced search</a>; all filter URLs are bookmarkable and exportable (txt/csv).</p>
 {{end}}
