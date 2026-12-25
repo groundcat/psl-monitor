@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -43,7 +44,7 @@ type Result struct {
 }
 
 type Scanner struct {
-	query func(context.Context, string, string, uint16) string
+	query func(context.Context, string, string, uint16) *dns.Msg
 }
 
 func New() Scanner {
@@ -55,11 +56,11 @@ func New() Scanner {
 	for _, p := range Providers {
 		limits[p.URL] = rate.NewLimiter(5, 2)
 	}
-	return Scanner{query: func(ctx context.Context, url, name string, typ uint16) string {
+	return Scanner{query: func(ctx context.Context, url, name string, typ uint16) *dns.Msg {
 		if limits[url].Wait(ctx) != nil {
-			return Unknown
+			return nil
 		}
-		return lookup(ctx, client, url, name, typ)
+		return exchange(ctx, client, url, name, typ, false)
 	}}
 }
 
@@ -67,11 +68,15 @@ func New() Scanner {
 func (s Scanner) Check(ctx context.Context, name string) Result {
 	result := Result{Verdicts: map[string]string{}}
 	var typ uint16
+	var first *dns.Msg
+	var firstIndex int
 	baseline := Skipped
 	for _, qt := range []uint16{dns.TypeNS, dns.TypeA, dns.TypeAAAA} {
-		for _, url := range controls {
-			switch s.query(ctx, url, name, qt) {
+		for i, url := range controls {
+			answer := s.query(ctx, url, name, qt)
+			switch classify(answer, qt) {
 			case Clean:
+				first, firstIndex = answer, i
 				typ = qt
 			case Unknown:
 				baseline = Unknown
@@ -89,18 +94,34 @@ func (s Scanner) Check(ctx context.Context, name string) Result {
 		return result
 	}
 	result.Query = dns.TypeToString[typ]
+	// Only spend a second baseline query on suspected blocks. Share it
+	// across the providers, including when the first baseline failed.
+	secondBaseline := sync.OnceValue(func() *dns.Msg {
+		if firstIndex != 0 { // first resolver already failed for this type
+			return nil
+		}
+		return s.query(ctx, controls[1], name, typ)
+	})
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	for _, p := range Providers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			v := s.query(ctx, p.URL, name, typ)
-			if v == Blocked {
-				v = s.query(ctx, p.URL, name, typ)
+			probe := func(domain string) string {
+				answer := s.query(ctx, p.URL, domain, typ)
+				if redirected(p.Name, answer, typ) {
+					return Blocked
+				}
+				return classify(answer, typ)
 			}
-			if v == Blocked && s.query(ctx, p.URL, "example.com", typ) != Clean {
-				v = Unknown
+			v := probe(name)
+			if v == Blocked {
+				second := secondBaseline()
+				if classify(second, typ) != Clean || redirected(p.Name, first, typ) || redirected(p.Name, second, typ) ||
+					probe(name) != Blocked || probe("example.com") != Clean {
+					v = Unknown
+				}
 			}
 			mu.Lock()
 			result.Verdicts[p.Name] = v
@@ -111,12 +132,38 @@ func (s Scanner) Check(ctx context.Context, name string) Result {
 	return result
 }
 
-func lookup(ctx context.Context, client *http.Client, url, name string, typ uint16) string {
-	m := exchange(ctx, client, url, name, typ, false)
-	if m == nil {
-		return Unknown
+// Observations and limitations: docs/security-dns-responses.md. Match only
+// the relevant provider and exact address set, never arbitrary CDN drift.
+func redirected(provider string, m *dns.Msg, typ uint16) bool {
+	if m == nil || m.Rcode != dns.RcodeSuccess {
+		return false
 	}
-	return classify(m, typ)
+	var addresses []string
+	for _, rr := range m.Answer {
+		switch v := rr.(type) {
+		case *dns.CNAME:
+			if provider == "SWITCH" && strings.EqualFold(v.Target, "landingpage.ph.rpz.switch.ch.") {
+				return true
+			}
+		case *dns.A:
+			if typ == dns.TypeA {
+				addresses = append(addresses, v.A.String())
+			}
+		case *dns.AAAA:
+			if typ == dns.TypeAAAA {
+				addresses = append(addresses, v.AAAA.String())
+			}
+		}
+	}
+	switch provider {
+	case "CIRA Canadian Shield":
+		return len(addresses) == 2 && slices.Contains(addresses, "75.2.78.236") && slices.Contains(addresses, "99.83.179.4")
+	case "DNS4EU":
+		return len(addresses) == 1 && (addresses[0] == "51.15.69.11" || addresses[0] == "2001:bc8:1640:3ffd:dc00:ff:fe4a:3ec9")
+	case "SWITCH":
+		return len(addresses) == 1 && (addresses[0] == "130.59.170.228" || addresses[0] == "2001:620:0:402a::2aa")
+	}
+	return false
 }
 
 func exchange(ctx context.Context, client *http.Client, url, name string, typ uint16, dnssec bool) *dns.Msg {
@@ -156,6 +203,9 @@ func exchange(ctx context.Context, client *http.Client, url, name string, typ ui
 }
 
 func classify(m *dns.Msg, typ uint16) string {
+	if m == nil {
+		return Unknown
+	}
 	switch m.Rcode {
 	case dns.RcodeNameError, dns.RcodeRefused:
 		return Blocked

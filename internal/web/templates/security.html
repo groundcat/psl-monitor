@@ -50,6 +50,7 @@
 {{end}}
 <details><summary>How to read the results and resolver endpoints</summary>
 <p>We query each distinct PSL name, stripping wildcard and exception markers. An ordinary Cloudflare or Google response establishes a baseline using NS, then A or AAAA if needed. Skipped means no usable baseline record. Unknown means a lookup failed or was inconclusive.</p>
-<p>Two negative answers and a successful check of example.com count as one block. Single means one provider blocked the name. Review means at least two did. Clean means all eight returned usable answers. Resolver counts exclude names without a baseline.</p>
+<p>For a block, both ordinary resolvers must return usable answers. The filtering provider must return two negative answers or recognized redirects and resolve example.com normally. Conflicting retries or a matching redirect at an ordinary resolver count as unknown. <a href="https://github.com/groundcat/psl-monitor/blob/master/docs/security-dns-responses.md">Provider examples</a></p>
+<p>Single means one provider blocked the name. Review means at least two did. Clean means all eight returned usable answers. Resolver counts exclude names without a baseline.</p>
 {{range $d.Providers}}<div class="wrap">{{.Name}}: {{.URL}}</div>{{end}}</details>
 {{end}}

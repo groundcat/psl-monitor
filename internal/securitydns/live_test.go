@@ -32,4 +32,12 @@ func TestLiveResolvers(t *testing.T) {
 			t.Errorf("no baseline for %s", name)
 		}
 	}
+	// Provider test names exercise both NS and fallback address checks.
+	for name, provider := range map[string]string{"isitblocked.org": "Quad9", "malware.testcategory.com": "Cloudflare"} {
+		r := s.Check(t.Context(), name)
+		t.Log(name, r)
+		if r.Verdicts[provider] != Blocked {
+			t.Errorf("expected %s to block its test name %s", provider, name)
+		}
+	}
 }

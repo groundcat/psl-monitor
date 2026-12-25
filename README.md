@@ -210,8 +210,10 @@ and `foo.example` share one check. It does not check contact addresses in commen
 Following [PSL PR #3875](https://github.com/publicsuffix/list/pull/3875), first establish that
 Google or unfiltered Cloudflare returns a usable NS answer. For names without their own NS
 records, the monitor also tries A and AAAA. It checks the same record type at each provider.
-Two negative responses (NXDOMAIN, REFUSED, no usable answer or a sinkhole address) count as
-a block only if that resolver answers `example.com` normally. Two or more blocks mean **review**,
+For a suspected block, both ordinary resolvers must return usable records of the selected type.
+The filter must give two negative or recognized redirect replies and resolve `example.com`
+normally. Baseline disagreement about availability, a matching redirect at a baseline, or
+an inconsistent retry gives **unknown**. Two or more blocks mean **review**,
 one means **single**. DNS failures, timeouts and failed controls are **unknown**. Names without
 a positive baseline are skipped or marked unknown, outside the per-provider counts. A clean
 domain has eight positive answers. These observations indicate filtering, not a malware verdict.
