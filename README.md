@@ -197,6 +197,9 @@ Admins can start a scan from DNSSEC or Workers and adjust the interval under Sch
 
 ### Security DNS
 
+See [observed DNS responses by provider](docs/security-dns-responses.md) for examples of
+blocks, ordinary answers, inconclusive results and limitations of the scanner.
+
 The public **Security** page (`/security`) compares each active ICANN and private rule with
 eight security filters over DNS over HTTPS: Quad9, ControlD, Cloudflare, CleanBrowsing,
 CIRA Canadian Shield, DNS4EU, SWITCH and CERT-EE. The dashboard bars link to each resolver's
